@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -41,7 +42,7 @@ void main() {
       bool controllerCreated = false;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create<CounterController>(
             create: () {
               controllerCreated = true;
@@ -74,7 +75,7 @@ void main() {
       bool disposerCalled = false;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create<CounterController>(
             create: () {
               final controller = CounterController();
@@ -91,8 +92,7 @@ void main() {
       expect(controller, isNotNull);
       expect(disposerCalled, isFalse);
 
-      await tester
-          .pumpWidget(const MaterialApp(home: Text('Different Widget')));
+      await tester.pumpWidget(const TestApp(home: Text('Different Widget')));
       await tester.pumpAndSettle();
 
       expect(disposerCalled, isTrue);

@@ -1,5 +1,6 @@
 // lib/di/zen_di.dart
 import 'package:flutter/foundation.dart' show kDebugMode;
+import '../controllers/zen_controller.dart';
 import '../controllers/zen_service.dart';
 import '../core/zen_exception.dart';
 import '../core/zen_logger.dart';
@@ -10,12 +11,14 @@ import '../query/core/zen_query_filter.dart';
 import '../query/logic/zen_query.dart';
 import '../query/logic/zen_mutation.dart';
 import '../reactive/core/rx_value.dart';
+import '../reactive/utils/rx_timing.dart';
 import '../testing/zen_test_mode.dart';
 import 'zen_lifecycle.dart';
 import 'zen_reactive.dart';
 import '../query/core/zen_storage.dart';
 import '../query/queue/zen_mutation_queue.dart';
 import '../devtools/service_extensions.dart' show ZenServiceExtensions;
+import '../widgets/builders/zen_query_consumer.dart';
 
 /// Main Zenify API for dependency injection
 ///
@@ -45,11 +48,11 @@ class Zen {
     bool registerDevTools = true,
   }) async {
     _lifecycleManager.initLifecycleObserver();
+    ZenQueryCache.instance.ensureLifecycleObserver();
 
     // Register handlers if provided
     if (mutationHandlers != null) {
-      ZenMutationQueue.instance
-          .registerHandlers(mutationHandlers); // coverage:ignore-line
+      ZenMutationQueue.instance.registerHandlers(mutationHandlers);
     }
 
     // Set global storage for queries
@@ -267,8 +270,12 @@ class Zen {
   static void reset() {
     ZenModuleRegistry.clear();
     ZenReactiveSystem.instance.clearListeners();
+    RxTimingUtils.clearAllTimingData();
     _lifecycleManager.dispose();
-    ZenQueryCache.instance.clear();
+    ZenQueryCache.instance.reset();
+    ZenMutationQueue.instance.reset();
+    ZenQueryConsumer.resetTracking();
+    ZenController.currentParentController = null;
     ZenQuery.activeFetches.value = 0;
     ZenMutation.resetActiveCounters();
 
@@ -277,6 +284,7 @@ class Zen {
       _rootScope!.dispose();
     }
     _rootScope = null;
+    ZenScope.clearActiveScopes();
 
     ZenLogger.logInfo('🔄 Zen reset complete');
   }

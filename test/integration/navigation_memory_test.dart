@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 import '../test_helpers.dart';
@@ -18,14 +19,14 @@ void main() {
         (tester) async {
       late TestController controller;
 
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(TestApp(
         home: ZenProvider.create<TestController>(
           create: () {
             controller = TestController('local');
             return controller;
           },
           child: ZenUpdater<TestController>(
-            builder: (context, ctrl) => Scaffold(
+            builder: (context, ctrl) => TestScaffold(
               body: Text('Value: ${ctrl.value}'),
             ),
           ),
@@ -36,8 +37,8 @@ void main() {
       expect(controller.isDisposed, false);
 
       // Remove the widget entirely by replacing with different content
-      await tester.pumpWidget(const MaterialApp(
-        home: Scaffold(body: Text('Replaced')),
+      await tester.pumpWidget(const TestApp(
+        home: TestScaffold(body: Text('Replaced')),
       ));
       await tester.pumpAndSettle();
 
@@ -49,7 +50,7 @@ void main() {
         (tester) async {
       final controller = TestController('shared');
 
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(TestApp(
         home: ZenProvider.create<TestController>(
           create: () => controller,
           child: Column(
@@ -77,8 +78,8 @@ class SecondPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Second Page')),
+    return TestScaffold(
+      appBar: TestAppBar(title: const Text('Second Page')),
       body: const Center(child: Text('Second Page')),
     );
   }

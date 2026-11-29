@@ -84,7 +84,7 @@ dependencies:
 
 # Add
 dependencies:
-  zenify: ^2.0.0
+  zenify: ^2.4.0
 ```
 
 ### 2. Update imports
@@ -382,8 +382,8 @@ Zenify has direct equivalents for all GetX workers:
 // Before
 ever(controller.count, (value) => print('changed: $value'));
 once(controller.count, (value) => print('first change: $value'));
-debounce(controller.count, (value) => search(value), time: Duration(milliseconds: 500));
-interval(controller.count, (value) => sync(value), time: Duration(seconds: 1));
+debounce(controller.count, (value) => search(value), const Duration(milliseconds: 500));
+interval(controller.count, (value) => sync(value), const Duration(seconds: 1));
 
 // After (inside a ZenController)
 @override
@@ -576,7 +576,7 @@ If your app relies heavily on GetX navigation or i18n, factor that into your mig
 
 ## Migration Checklist
 
-- [ ] Replace `get:` with `zenify: ^2.0.0` in `pubspec.yaml`
+- [ ] Replace `get:` with `zenify: ^2.4.0` in `pubspec.yaml`
 - [ ] Replace `import 'package:get/get.dart'` with `import 'package:zenify/zenify.dart'`
 - [ ] Change `GetMaterialApp` to `MaterialApp`, add `Zen.init()` in `main()`
 - [ ] Rename `GetxController` → `ZenController`, `GetxService` → `ZenService`

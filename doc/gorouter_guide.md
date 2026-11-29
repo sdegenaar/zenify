@@ -9,7 +9,7 @@ Zenify works with any Flutter router. This guide shows how to use `ZenRoute` wit
 ```yaml
 # pubspec.yaml
 dependencies:
-  zenify: ^2.0.0
+  zenify: ^2.4.0
   go_router: ^14.0.0
 ```
 
@@ -281,5 +281,5 @@ No manual cleanup needed.
 ## See Also
 
 - [`ZenRoute` API reference](../lib/widgets/components/zen_route.dart)
-- [Module Guide](zen_module_guide.md)
+- [Hierarchical Scopes & Modules Guide](hierarchical_scopes_guide.md)
 - [Migration Guide](migration_guide.md)

@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -18,8 +19,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: query.when(
               data: (pages, hasNextPage, fetchNextPage) => const Text('data'),
               loading: () => const Text('loading'),
@@ -46,8 +47,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: query.when(
               data: (pages, hasNextPage, fetchNextPage) {
                 final pagesStr = pages.expand((e) => e).join(', ');
@@ -55,7 +56,7 @@ void main() {
                   children: [
                     Text('data: $pagesStr (hasNext: $hasNextPage)'),
                     if (hasNextPage)
-                      ElevatedButton(
+                      TestButton(
                         onPressed: fetchNextPage,
                         child: const Text('load more'),
                       ),
@@ -99,12 +100,12 @@ void main() {
       bool retryCalled = false;
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: query.when(
               data: (pages, hasNextPage, fetchNextPage) => const Text('data'),
               error: (error, retry) {
-                return ElevatedButton(
+                return TestButton(
                   onPressed: () {
                     retryCalled = true;
                     retry();

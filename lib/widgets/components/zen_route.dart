@@ -1,26 +1,21 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import '../../core/core.dart';
-
-import '../scope/zen_provider.dart';
 import '../../di/zen_di.dart';
+import '../scope/zen_provider.dart';
+import 'zen_loading_indicator.dart';
 
 /// Route-scoped dependency injection widget
 ///
-/// ZenRoute creates a new [ZenScope], initializes a [ZenModule] with its dependencies,
-/// and provides the scope to its child widget tree via InheritedWidget.
+/// ZenRoute creates a new [ZenScope], initializes a [ZenModule] with its
+/// transitive dependencies in topological order, and provides the scope to its
+/// child widget tree via InheritedWidget.
 ///
 /// Architecture:
 /// - Automatic parent scope discovery via widget tree (InheritedWidget)
-/// - Module-based dependency registration with dependency chaining
+/// - Transitive module dependency resolution with cycle validation
 /// - Automatic lifecycle management (init → onInit → dispose → onDispose)
 /// - Clean disposal when widget is removed from tree
-///
-/// Features:
-/// - **Widget tree-based hierarchy**: No global state, uses InheritedWidget for parent discovery
-/// - **Module composition**: Modules can declare dependencies on other modules
-/// - **Async initialization**: Supports async onInit() for setup tasks
-/// - **Error handling**: Shows error UI with retry button
-/// - **Loading state**: Displays loading UI during initialization
+/// - Pure `widgets.dart` default loading/error UI (zero `material.dart` dependency)
 ///
 /// Example:
 /// ```dart
@@ -71,8 +66,11 @@ class _ZenRouteState extends State<ZenRoute> {
   /// The created scope instance
   ZenScope? _scope;
 
-  /// The initialized module instance
+  /// The initialized root module instance
   ZenModule? _module;
+
+  /// All resolved modules (dependencies + root module) in load order
+  List<ZenModule> _loadedModules = const [];
 
   /// Whether the module is currently being initialized
   bool _isLoading = true;
@@ -90,25 +88,13 @@ class _ZenRouteState extends State<ZenRoute> {
     // Only initialize once, when dependencies are available
     if (!_initialized) {
       _initialized = true;
-      _initializeModule();
+      _initializeModule(fromRetry: false);
     }
   }
 
   /// Called when the ZenRoute widget is updated with a new configuration.
   ///
-  /// This is critical for [StatefulShellRoute] compatibility. When `goBranch`
-  /// is called, go_router invokes the shell builder and provides a new
-  /// [ZenRoute] widget (with an updated `page` containing the new
-  /// [StatefulNavigationShell]). However, go_router's Navigator reuses the
-  /// existing route (same page key), so Flutter does not automatically
-  /// propagate the new widget through the standard `StatefulElement.rebuild()`
-  /// path. Without this override, `build()` is never called with the new
-  /// `widget.page`, leaving the rendered [IndexPage] with a stale
-  /// `navigationShell` reference (wrong `currentIndex`, frozen bottom nav).
-  ///
-  /// By calling `setState(() {})` here, we explicitly mark the element dirty,
-  /// which forces `build()` to run and pass the updated `widget.page`
-  /// (containing the new `navigationShell`) down to [ZenScopeProvider].
+  /// Critical for `StatefulShellRoute` compatibility (e.g. `go_router` `goBranch`).
   @override
   void didUpdateWidget(ZenRoute oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -119,30 +105,57 @@ class _ZenRouteState extends State<ZenRoute> {
     }
   }
 
-  /// Initializes the module and scope with comprehensive error handling
-  Future<void> _initializeModule() async {
+  /// Disposes any previously created scope and its loaded modules.
+  void _disposeCurrentScope() {
+    final scope = _scope;
+    if (scope != null && _loadedModules.isNotEmpty) {
+      for (final mod in _loadedModules.reversed) {
+        try {
+          mod.onDispose(scope);
+          ZenLogger.logDebug('🧹 Module disposed: ${mod.name}');
+          // coverage:ignore-start
+        } catch (e, stackTrace) {
+          ZenLogger.logError(
+              'Error disposing module: ${mod.name}', e, stackTrace);
+        }
+        // coverage:ignore-end
+      }
+    }
+    _loadedModules = const [];
+
+    if (scope != null && !scope.isDisposed) {
+      try {
+        scope.dispose();
+        ZenLogger.logDebug('🗑️ Scope disposed: ${scope.name}');
+        // coverage:ignore-start
+      } catch (e, stackTrace) {
+        ZenLogger.logError(
+            'Error disposing scope: ${scope.name}', e, stackTrace);
+      }
+      // coverage:ignore-end
+    }
+    _scope = null;
+  }
+
+  /// Initializes the module and scope with comprehensive error handling.
+  Future<void> _initializeModule({required bool fromRetry}) async {
     try {
-      // Reset state for fresh initialization
-      setState(() {
-        _isLoading = true;
-        _error = null;
-      });
+      // On retry, clean up any failed/partial scope before creating a new one
+      if (fromRetry) {
+        _disposeCurrentScope();
+        if (mounted) {
+          setState(() {
+            _isLoading = true;
+            _error = null;
+          });
+        }
+      }
 
       // Step 1: Determine scope name
       final scopeName = widget.scopeName ??
           'ZenRoute_${widget.page.runtimeType}_${widget.page.hashCode.abs()}';
 
       // Step 2: Auto-discover parent scope from widget tree.
-      // Resolution order:
-      //   1. Explicit parentScope (if passed by caller)
-      //   2. Nearest ZenProvider ancestor in the widget tree
-      //   3. Zen.rootScope — stable, immutable fallback for top-level routes
-      //
-      // NOTE: We do NOT fall back to Zen.currentScope (removed in V2).
-      // The old Zen.currentScope was a mutable global pointer that changed
-      // on every route push, creating hidden cross-route coupling. Zen.rootScope
-      // is a fixed, well-known anchor — every scope should live somewhere in the
-      // hierarchy, and rootScope is the correct default for top-level routes.
       final parentFromTree = context.zenScope;
       final parentScope = widget.parentScope ?? parentFromTree ?? Zen.rootScope;
 
@@ -158,38 +171,35 @@ class _ZenRouteState extends State<ZenRoute> {
       }
 
       // Step 3: Create new scope with parent
-      _scope = ZenScope(name: scopeName, parent: parentScope);
+      final scope = ZenScope(name: scopeName, parent: parentScope);
+      _scope = scope;
 
       ZenLogger.logDebug(
-          '✨ Created scope: ${_scope!.name} with parent: ${_scope!.parent?.name ?? 'none'}');
+          '✨ Created scope: ${scope.name} with parent: ${scope.parent?.name ?? 'none'}');
 
-      // Step 4: Create and register module
-      _module = widget.moduleBuilder();
+      // Step 4: Create module and resolve full transitive dependency order
+      final module = widget.moduleBuilder();
+      _module = module;
 
-      // Step 5: Register dependency modules first
-      for (final dependency in _module!.dependencies) {
-        ZenLogger.logDebug(
-            '📦 Registering dependency module: ${dependency.name}');
-        dependency.register(_scope!);
+      final loadOrder = ZenModuleRegistry.resolveDependencyOrder([module]);
+      _loadedModules = loadOrder;
+
+      // Step 5: Register all modules in topological order
+      for (final mod in loadOrder) {
+        ZenLogger.logDebug('📦 Registering module: ${mod.name}');
+        mod.register(scope);
       }
 
-      // Step 6: Register the main module
-      _module!.register(_scope!);
-      ZenLogger.logDebug('📦 Registered module: ${_module!.name}');
-
-      // Step 7: Initialize dependency modules
-      for (final dependency in _module!.dependencies) {
-        await dependency.onInit(_scope!);
-        ZenLogger.logDebug(
-            '✅ Initialized dependency module: ${dependency.name}');
+      // Step 6: Run async onInit for all modules in topological order
+      for (final mod in loadOrder) {
+        if (!mounted || scope.isDisposed) return;
+        await mod.onInit(scope);
+        if (!mounted || scope.isDisposed) return;
+        ZenLogger.logDebug('✅ Initialized module: ${mod.name}');
       }
 
-      // Step 8: Initialize the main module
-      await _module!.onInit(_scope!);
-      ZenLogger.logDebug('✅ Initialized module: ${_module!.name}');
-
-      // Step 9: Update UI to show success
-      if (mounted) {
+      // Step 7: Update UI to show success
+      if (mounted && !scope.isDisposed) {
         setState(() {
           _isLoading = false;
           _error = null;
@@ -210,31 +220,7 @@ class _ZenRouteState extends State<ZenRoute> {
 
   @override
   void dispose() {
-    // Clean disposal: module cleanup then scope disposal
-    if (_module != null) {
-      try {
-        _module!.onDispose(_scope!);
-        ZenLogger.logDebug('🧹 Module disposed: ${_module!.name}');
-        // coverage:ignore-start
-      } catch (e, stackTrace) {
-        ZenLogger.logError(
-            'Error disposing module: ${_module!.name}', e, stackTrace);
-      }
-      // coverage:ignore-end
-    }
-
-    if (_scope != null && !_scope!.isDisposed) {
-      try {
-        _scope!.dispose();
-        ZenLogger.logDebug('🗑️ Scope disposed: ${_scope!.name}');
-        // coverage:ignore-start
-      } catch (e, stackTrace) {
-        ZenLogger.logError(
-            'Error disposing scope: ${_scope!.name}', e, stackTrace);
-      }
-      // coverage:ignore-end
-    }
-
+    _disposeCurrentScope();
     super.dispose();
   }
 
@@ -260,59 +246,114 @@ class _ZenRouteState extends State<ZenRoute> {
     );
   }
 
-  /// Builds a layout-aware default loading widget
-  Widget _buildDefaultLoadingWidget(BuildContext context) {
-    final hasScaffold = Scaffold.maybeOf(context) != null;
+  /// Wraps route-level fallbacks with a brightness-adaptive opaque background,
+  /// clean [DefaultTextStyle], and [SafeArea] so top-level routes render
+  /// cleanly without a Material [Scaffold].
+  Widget _wrapRouteFallback(BuildContext context, Widget child) {
+    final isDark =
+        MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark;
+    final background =
+        isDark ? const Color(0xFF121212) : const Color(0xFFFFFFFF);
+    final foreground =
+        isDark ? const Color(0xFFE0E0E0) : const Color(0xFF212121);
+    return ColoredBox(
+      color: background,
+      child: DefaultTextStyle(
+        style: TextStyle(
+          color: foreground,
+          fontSize: 14,
+          fontWeight: FontWeight.normal,
+          decoration: TextDecoration.none,
+        ),
+        child: SafeArea(
+          child: Center(child: child),
+        ),
+      ),
+    );
+  }
 
-    final content = Center(
-      child: Column(
+  /// Builds a Material-free default loading widget
+  Widget _buildDefaultLoadingWidget(BuildContext context) {
+    return _wrapRouteFallback(
+      context,
+      Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const CircularProgressIndicator(),
+          const ZenLoadingIndicator(),
           const SizedBox(height: 16),
           Text(
             'Loading ${widget.scopeName ?? _module?.name ?? 'Module'}...',
-            style: const TextStyle(color: Colors.grey),
+            style: const TextStyle(color: Color(0xFF9E9E9E)),
           ),
         ],
       ),
     );
-
-    return hasScaffold ? content : Scaffold(body: content);
   }
 
-  /// Builds a layout-aware default error widget
+  /// Builds a Material-free default error widget with retry support
   Widget _buildDefaultErrorWidget(BuildContext context) {
-    final hasScaffold = Scaffold.maybeOf(context) != null;
-
-    final content = Center(
-      child: Column(
+    return _wrapRouteFallback(
+      context,
+      Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.error, color: Colors.red, size: 64),
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE53935),
+              borderRadius: BorderRadius.circular(28),
+            ),
+            child: const Center(
+              child: Text(
+                '!',
+                style: TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFFFFFFFF),
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
           const Text(
             'Failed to load module',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          Text(
-            _error.toString(),
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.grey),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              _error.toString(),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Color(0xFF9E9E9E)),
+            ),
           ),
           const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: () {
-              _initialized = false;
-              _initializeModule();
-            },
-            child: const Text('Retry'),
+          Semantics(
+            button: true,
+            label: 'Retry',
+            child: GestureDetector(
+              onTap: () => _initializeModule(fromRetry: true),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2196F3),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'Retry',
+                  style: TextStyle(
+                    color: Color(0xFFFFFFFF),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),
     );
-
-    return hasScaffold ? content : Scaffold(body: content);
   }
 }

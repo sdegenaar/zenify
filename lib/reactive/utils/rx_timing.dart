@@ -23,8 +23,9 @@ class RxTimingUtils {
     _timingRegistry[rx] ??= _TimingData();
   }
 
-  /// Unregister a reactive value
-  static void _unregister(Rx rx) {
+  /// Unregister a reactive value and clean up its timers/subscriptions.
+  /// Called automatically by `Rx.dispose()`.
+  static void unregister(Rx rx) {
     final data = _timingRegistry.remove(rx);
     data?.cleanup();
   }
@@ -53,7 +54,13 @@ class _TimingData {
   }
 
   void addTimer(Timer timer) {
+    // Prune completed or cancelled timers to prevent unbounded growth
+    _timers.removeWhere((t) => !t.isActive);
     _timers.add(timer);
+  }
+
+  void removeTimer(Timer timer) {
+    _timers.remove(timer);
   }
 
   void addSubscription(StreamSubscription subscription) {
@@ -100,7 +107,7 @@ extension RxPerformanceExtensions<T> on Rx<T> {
 
   /// Cleanup timing resources for this instance
   void cleanupTiming() {
-    RxTimingUtils._unregister(this);
+    RxTimingUtils.unregister(this);
   }
 }
 
@@ -112,15 +119,20 @@ extension RxTimingExtensions<T> on Rx<T> {
     Timer? timer;
 
     void listener() {
-      timer?.cancel();
-      timer = Timer(duration, () {
-        callback(value);
+      if (isDisposed) return;
+      if (timer != null) {
+        timer!.cancel();
+        RxTimingUtils._getTimingData(this)?.removeTimer(timer!);
+      }
+      late Timer currentTimer;
+      currentTimer = Timer(duration, () {
+        RxTimingUtils._getTimingData(this)?.removeTimer(currentTimer);
+        if (!isDisposed) callback(value);
       });
+      timer = currentTimer;
 
       // Track the timer for cleanup
-      if (timer != null) {
-        RxTimingUtils._getTimingData(this)?.addTimer(timer!);
-      }
+      RxTimingUtils._getTimingData(this)?.addTimer(currentTimer);
     }
 
     addListener(listener);
@@ -132,15 +144,18 @@ extension RxTimingExtensions<T> on Rx<T> {
     bool canCall = true;
 
     void listener() {
+      if (isDisposed) return;
       if (canCall) {
         canCall = false;
         callback(value); // Use current value, not previous
-        final timer = Timer(duration, () {
+        late Timer currentTimer;
+        currentTimer = Timer(duration, () {
+          RxTimingUtils._getTimingData(this)?.removeTimer(currentTimer);
           canCall = true;
         });
 
         // Track the timer for cleanup
-        RxTimingUtils._getTimingData(this)?.addTimer(timer);
+        RxTimingUtils._getTimingData(this)?.addTimer(currentTimer);
       }
     }
 
@@ -155,7 +170,7 @@ extension RxTimingExtensions<T> on Rx<T> {
     Timer? timer;
 
     void listener() {
-      if (!controller.isClosed) {
+      if (!isDisposed && !controller.isClosed) {
         controller.add(value);
       }
     }
@@ -164,7 +179,7 @@ extension RxTimingExtensions<T> on Rx<T> {
       onListen: () {
         addListener(listener);
         timer = Timer.periodic(interval, (_) {
-          if (!controller.isClosed) {
+          if (!isDisposed && !controller.isClosed) {
             controller.add(value);
           }
         });
@@ -175,8 +190,11 @@ extension RxTimingExtensions<T> on Rx<T> {
         }
       },
       onCancel: () {
-        removeListener(listener);
+        if (!isDisposed) removeListener(listener);
         timer?.cancel();
+        if (timer != null) {
+          RxTimingUtils._getTimingData(this)?.removeTimer(timer!);
+        }
       },
     );
 
@@ -190,12 +208,15 @@ extension RxTimingExtensions<T> on Rx<T> {
     RxTimingUtils._register(this);
 
     void listener() {
-      final timer = Timer(duration, () {
-        callback(value);
+      if (isDisposed) return;
+      late Timer currentTimer;
+      currentTimer = Timer(duration, () {
+        RxTimingUtils._getTimingData(this)?.removeTimer(currentTimer);
+        if (!isDisposed) callback(value);
       });
 
       // Track the timer for cleanup
-      RxTimingUtils._getTimingData(this)?.addTimer(timer);
+      RxTimingUtils._getTimingData(this)?.addTimer(currentTimer);
     }
 
     addListener(listener);
@@ -208,19 +229,24 @@ extension RxTimingExtensions<T> on Rx<T> {
     Timer? timer;
 
     void listener() {
+      if (isDisposed) return;
       buffer.add(value);
-      timer?.cancel();
-      timer = Timer(duration, () {
-        if (buffer.isNotEmpty) {
+      if (timer != null) {
+        timer!.cancel();
+        RxTimingUtils._getTimingData(this)?.removeTimer(timer!);
+      }
+      late Timer currentTimer;
+      currentTimer = Timer(duration, () {
+        RxTimingUtils._getTimingData(this)?.removeTimer(currentTimer);
+        if (!isDisposed && buffer.isNotEmpty) {
           callback(List.from(buffer));
           buffer.clear();
         }
       });
+      timer = currentTimer;
 
       // Track the timer for cleanup
-      if (timer != null) {
-        RxTimingUtils._getTimingData(this)?.addTimer(timer!);
-      }
+      RxTimingUtils._getTimingData(this)?.addTimer(currentTimer);
     }
 
     addListener(listener);
@@ -328,7 +354,7 @@ class RxInterval extends Rx<int> {
   void start() {
     stop();
     _timer = Timer.periodic(_interval, (timer) {
-      value++; // coverage:ignore-line
+      if (!isDisposed) value++;
     });
   }
 
@@ -361,17 +387,15 @@ class RxTimer extends Rx<Duration> {
         _interval = interval ?? const Duration(seconds: 1);
 
   void start() {
-    // coverage:ignore-line
-    stop(); // coverage:ignore-line
+    stop();
     _timer = Timer.periodic(_interval, (timer) {
-      // coverage:ignore-line
-      _remaining -= _interval; // coverage:ignore-line
-      value = _remaining; // coverage:ignore-line
+      if (isDisposed) return;
+      _remaining -= _interval;
+      value = _remaining;
 
       if (_remaining <= Duration.zero) {
-        // coverage:ignore-line
-        stop(); // coverage:ignore-line
-        _onComplete?.call(); // coverage:ignore-line
+        stop();
+        _onComplete?.call();
       }
     });
   }

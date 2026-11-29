@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -22,7 +23,7 @@ void main() {
         streamFn: () => controller.stream,
       );
 
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(TestApp(
         home: ZenStreamQueryBuilder<String>(
           query: query,
           builder: (context, data) => Text(data),
@@ -46,7 +47,7 @@ void main() {
         streamFn: () => controller.stream,
       );
 
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(TestApp(
         home: ZenStreamQueryBuilder<String>(
           query: query,
           builder: (context, data) => Text('Data: $data'),
@@ -73,7 +74,7 @@ void main() {
         streamFn: () => controller.stream,
       );
 
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(TestApp(
         home: ZenStreamQueryBuilder<String>(
           query: query,
           builder: (context, data) => Text(data),
@@ -101,7 +102,7 @@ void main() {
         streamFn: () => controller.stream,
       );
 
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(TestApp(
         home: ZenStreamQueryBuilder<List<String>>(
           query: query,
           builder: (context, data) => Column(
@@ -137,8 +138,8 @@ void main() {
     final queryNotifier = ValueNotifier<ZenStreamQuery<String>>(query1);
 
     // Build widget tree ONCE with ValueNotifier
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
+    await tester.pumpWidget(TestApp(
+      home: TestScaffold(
         body: ValueListenableBuilder<ZenStreamQuery<String>>(
           valueListenable: queryNotifier,
           builder: (context, query, child) {

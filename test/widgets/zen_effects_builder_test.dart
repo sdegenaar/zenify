@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -17,7 +18,7 @@ void main() {
     testWidgets('should show initial state when effect is in initial state',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -37,7 +38,7 @@ void main() {
         'should show empty widget when no onInitial provided and in initial state',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -56,7 +57,7 @@ void main() {
     testWidgets('should show loading state when effect is loading',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -79,7 +80,7 @@ void main() {
     testWidgets('should show success state when effect has data',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -104,7 +105,7 @@ void main() {
       final nullableEffect = createEffect<String?>(name: 'nullable_test');
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String?>(
             effect: nullableEffect,
             onLoading: () => const Text('Loading'),
@@ -128,7 +129,7 @@ void main() {
     testWidgets('should show error state when effect has error',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -151,7 +152,7 @@ void main() {
 
     testWidgets('should transition through states correctly', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -192,7 +193,7 @@ void main() {
 
     testWidgets('should use custom builder when provided', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -238,7 +239,7 @@ void main() {
 
       // Start with effect1
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect1,
             onLoading: () => const Text('Loading'),
@@ -252,7 +253,7 @@ void main() {
 
       // Update to effect2
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect2,
             onLoading: () => const Text('Loading'),
@@ -271,7 +272,7 @@ void main() {
 
     testWidgets('should not rebuild when disposed', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -285,7 +286,7 @@ void main() {
       expect(find.text('Initial'), findsOneWidget);
 
       // Remove the widget
-      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pumpWidget(const TestApp(home: SizedBox()));
 
       // Try to trigger state change (should not cause any issues)
       effect.success('test data');
@@ -297,7 +298,7 @@ void main() {
 
     testWidgets('should work with run method', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -331,7 +332,7 @@ void main() {
 
     testWidgets('should work with run method without delays', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -362,7 +363,7 @@ void main() {
     testWidgets('should work with manual error state transition',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -392,7 +393,7 @@ void main() {
     group('Edge cases', () {
       testWidgets('should handle rapid state changes', (tester) async {
         await tester.pumpWidget(
-          MaterialApp(
+          TestApp(
             home: ZenEffectBuilder<String>(
               effect: effect,
               onLoading: () => const Text('Loading'),
@@ -419,7 +420,7 @@ void main() {
             createEffect<Map<String, dynamic>>(name: 'complex');
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestApp(
             home: ZenEffectBuilder<Map<String, dynamic>>(
               effect: complexEffect,
               onLoading: () => const Text('Loading'),
@@ -444,7 +445,7 @@ void main() {
         final effect2 = createEffect<String>(name: 'effect2');
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestApp(
             home: Column(
               children: [
                 ZenEffectBuilder<String>(
@@ -485,7 +486,7 @@ void main() {
 
       testWidgets('should handle state priority correctly', (tester) async {
         await tester.pumpWidget(
-          MaterialApp(
+          TestApp(
             home: ZenEffectBuilder<String>(
               effect: effect,
               onLoading: () => const Text('Loading'),
@@ -519,7 +520,7 @@ void main() {
         int buildCount = 0;
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestApp(
             home: ZenEffectBuilder<String>(
               effect: effect,
               onLoading: () {

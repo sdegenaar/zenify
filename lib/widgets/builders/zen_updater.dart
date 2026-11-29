@@ -4,8 +4,8 @@ import '../components/zen_view.dart'; // for context.controller<T>()
 
 /// A widget that rebuilds when its controller calls [ZenController.update].
 ///
-/// Resolves the controller via the widget tree (`context.controller<T>()` —
-/// nearest [ZenProvider] first, then global DI). Completely multi-instance
+/// Resolves the controller strictly via the widget tree (`context.controller<T>()` —
+/// nearest [ZenProvider] ancestor). Completely multi-instance
 /// safe: each [ZenUpdater] independently resolves from its own tree position.
 ///
 /// ## Fail-fast
@@ -69,7 +69,6 @@ class _ZenUpdaterState<T extends ZenController> extends State<ZenUpdater<T>> {
     _resolveController();
   }
 
-  // coverage:ignore-start
   @override
   void didUpdateWidget(ZenUpdater<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -78,7 +77,6 @@ class _ZenUpdaterState<T extends ZenController> extends State<ZenUpdater<T>> {
       _resolveController();
     }
   }
-  // coverage:ignore-end
 
   void _resolveController() {
     try {
@@ -91,8 +89,8 @@ class _ZenUpdaterState<T extends ZenController> extends State<ZenUpdater<T>> {
       _listenerId = widget.id ?? '_zen_updater_$hashCode';
       _controller!.addUpdateListener(_listenerId!, _onControllerUpdate);
     } catch (e) {
-      // Store the error so build() can route it to onError or rethrow.
-      _controller = null;
+      // Detach any prior listener before recording the resolution error
+      _detachListener();
       _resolutionError = e;
     }
   }

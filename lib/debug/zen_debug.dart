@@ -9,14 +9,18 @@ import 'debug.dart';
 class ZenDebug {
   ZenDebug._(); // coverage:ignore-line
 
-  /// Get all active scopes starting from root
+  /// Get all active scopes across the application
   ///
-  /// This recursively collects all scopes in the hierarchy starting
-  /// from the root scope. Scopes created outside the root hierarchy
-  /// (standalone scopes) won't be included.
+  /// Collects all scopes reachable from [Zen.rootScope] as well as standalone
+  /// active scopes (such as scopes created by `ZenProvider`).
   static List<ZenScope> get allScopes {
     final scopes = <ZenScope>[];
     _collectScopesRecursively(Zen.rootScope, scopes);
+    for (final scope in ZenScope.activeScopes) {
+      if (!scope.isDisposed) {
+        _collectScopesRecursively(scope, scopes);
+      }
+    }
     return scopes;
   }
 

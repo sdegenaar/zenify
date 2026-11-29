@@ -358,18 +358,18 @@ This section documents all decisions, clarifications, and changes made immediate
 
 The following was empirically verified against source code — do not guess at this:
 
-**`scope.find<T>()` walks the parent chain.** ([`zen_scope.dart:220`](zen_scope.dart))
+**`scope.find<T>()` walks the parent chain.** ([`zen_scope.dart`](../lib/core/zen_scope.dart))
 ```dart
 return parent?.find<T>(tag: tag); // recursive upward walk
 ```
 
-**`ZenProvider` does NOT connect to `Zen.rootScope` as parent.** ([`zen_provider.dart:145`](zen_provider.dart))
+**`ZenProvider` does NOT connect to `Zen.rootScope` as parent.** ([`zen_provider.dart`](../lib/widgets/scope/zen_provider.dart))
 ```dart
 parentScope = ZenProvider.maybeOf(context); // finds other ZenProviders only
 // If no ZenProvider ancestor found, parentScope = null → _rootScope is NOT in the chain
 ```
 
-**`ZenRoute` DOES connect to `Zen.rootScope` as fallback.** ([`zen_route.dart:118`](zen_route.dart))
+**`ZenRoute` DOES connect to `Zen.rootScope` as fallback.** ([`zen_route.dart`](../lib/widgets/components/zen_route.dart))
 ```dart
 final parentScope = widget.parentScope ?? parentFromTree ?? Zen.rootScope;
 // Zen.rootScope is a stable, immutable anchor — not a mutable global pointer
@@ -415,7 +415,7 @@ final permanent = isPermanent ?? (instance is ZenService);
 
 ```dart
 class ThemeController extends ZenController {
-  static ThemeController get to => Zen.find<ThemeController>()!;
+  static ThemeController get to => Zen.find<ThemeController>();
   final isDark = false.obs();
   void toggleDark() => isDark.value = !isDark.value;
 }

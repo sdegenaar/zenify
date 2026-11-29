@@ -1,5 +1,6 @@
 // test/controllers/controller_lifecycle_test.dart
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -82,18 +83,18 @@ class TestScreen extends StatelessWidget {
       return const Center(child: Text('Controller not found'));
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text('Screen $name')),
+    return TestScaffold(
+      appBar: TestAppBar(title: Text('Screen $name')),
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             ZenObserver(() => Text('Counter: ${controller.counter.value}')),
-            ElevatedButton(
+            TestButton(
               onPressed: controller.increment,
               child: const Text('Increment'),
             ),
-            ElevatedButton(
+            TestButton(
               onPressed: () {
                 Navigator.of(context).pushNamed('/next', arguments: name);
               },
@@ -171,7 +172,7 @@ void main() {
 
       // Build our app with testScope
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: TestScreen(name: 'Home', scope: testScope),
         ),
       );
@@ -206,7 +207,7 @@ void main() {
 
       // Build app with navigation
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           initialRoute: '/',
           routes: {
             '/': (context) => TestScreen(name: 'Home', scope: testScope),
@@ -224,7 +225,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Find the increment button by type rather than text
-      final incrementButton = find.byType(ElevatedButton).first;
+      final incrementButton = find.byType(TestButton).first;
 
       // Tap the increment button
       await tester.tap(incrementButton);
@@ -241,14 +242,14 @@ void main() {
       expect(find.text('Counter: 1'), findsOneWidget);
 
       // Increment on second screen
-      final incrementButtonOnNextScreen = find.byType(ElevatedButton).first;
+      final incrementButtonOnNextScreen = find.byType(TestButton).first;
       await tester.tap(incrementButtonOnNextScreen);
       await tester.pump();
 
       expect(find.text('Counter: 2'), findsOneWidget);
 
       // Navigate back
-      await tester.pageBack();
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
       await tester.pumpAndSettle();
 
       // Verify we're back on first screen with updated counter
@@ -270,14 +271,14 @@ void main() {
 
       // Build our app with a stateful wrapper to control child presence
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: StatefulBuilder(
             builder: (context, setState) {
-              return Scaffold(
-                appBar: AppBar(title: const Text('Lifecycle Test')),
+              return TestScaffold(
+                appBar: TestAppBar(title: const Text('Lifecycle Test')),
                 body: Column(
                   children: [
-                    ElevatedButton(
+                    TestButton(
                       onPressed: () {
                         setState(() {
                           showWidget = !showWidget;
@@ -329,7 +330,7 @@ void main() {
 
       // Build widget
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: TestScreen(name: 'Lifecycle', scope: testScope),
         ),
       );

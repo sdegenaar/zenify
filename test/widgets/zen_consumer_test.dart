@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -31,7 +32,7 @@ void main() {
       TestService? receivedService;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create<TestService>(
             create: () => testService,
             child: ZenConsumer<TestService>(
@@ -58,7 +59,7 @@ void main() {
       };
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: Builder(
             builder: (context) {
               return ZenConsumer<TestService>(
@@ -82,7 +83,7 @@ void main() {
       scope.put<TestService>(service2, tag: 'tag2');
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             scope: scope,
             child: ZenConsumer<TestService>(
@@ -99,7 +100,7 @@ void main() {
     testWidgets('should handle scope hierarchy via context extension',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create<TestService>(
             create: () => TestService('hierarchical-service'),
             child: ZenConsumer<TestService>(

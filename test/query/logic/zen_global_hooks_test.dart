@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -469,8 +470,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: ZenObserver(
               () => Text(
                 Zen.isFetching ? 'Status: Fetching' : 'Status: Idle',
@@ -503,8 +504,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: ZenObserver(
               () => Text(
                 Zen.isMutating ? 'Status: Mutating' : 'Status: Idle',

@@ -6,7 +6,7 @@
 // controller is unnecessary boilerplate. For mutations, pagination, or shared
 // state across multiple widgets, use ZenQueryBuilder with a ZenController.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import '../../query/core/query_key.dart';
 import '../../query/core/zen_query_cache.dart';
 import '../../query/logic/zen_query.dart';
@@ -129,6 +129,16 @@ class ZenQueryConsumer<T> extends StatefulWidget {
   /// Useful for pagination to prevent "flash of loading" when key changes.
   final bool keepPreviousData;
 
+  /// Optional query tags for group-based invalidation/refetching.
+  final List<String>? tags;
+
+  /// Clears static refcount and ownership tracking tables.
+  /// Called automatically by `Zen.reset()`.
+  static void resetTracking() {
+    _ZenQueryConsumerState._consumerRefCounts.clear();
+    _ZenQueryConsumerState._consumerCreatedQueries.clear();
+  }
+
   const ZenQueryConsumer({
     super.key,
     required this.queryKey,
@@ -142,6 +152,7 @@ class ZenQueryConsumer<T> extends StatefulWidget {
     this.autoFetch = true,
     this.showStaleData = true,
     this.keepPreviousData = false,
+    this.tags,
   });
 
   @override
@@ -176,7 +187,15 @@ class _ZenQueryConsumerState<T> extends State<ZenQueryConsumer<T>> {
       final oldQuery = _query;
       _normalizedKey = newKey;
       _query = _acquireQuery();
-      _releaseQuery(oldKey, oldQuery);
+      if (widget.keepPreviousData) {
+        // Defer release until after this frame so child ZenQueryBuilder.didUpdateWidget
+        // can safely snapshot oldQuery.data.value before disposal.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _releaseQuery(oldKey, oldQuery);
+        });
+      } else {
+        _releaseQuery(oldKey, oldQuery);
+      }
     }
   }
 
@@ -194,6 +213,7 @@ class _ZenQueryConsumerState<T> extends State<ZenQueryConsumer<T>> {
       config: widget.config,
       initialData: widget.initialData,
       registerInCache: true,
+      tags: widget.tags,
     );
     _consumerRefCounts[_normalizedKey] = 1;
     _consumerCreatedQueries.add(query);

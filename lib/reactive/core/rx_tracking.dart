@@ -2,47 +2,44 @@
 import 'package:flutter/foundation.dart';
 import '../../core/zen_logger.dart';
 
-/// Internal tracking system for Rx values
-/// This allows ZenObserver widgets to track which Rx values are used in their build methods
+/// Internal stack-based tracking system for Rx values.
+///
+/// Uses a stack rather than a single global callback so nested tracking scopes
+/// (e.g., an `RxComputed` initialized or re-evaluated inside a `ZenObserver`
+/// build method, or nested `ZenObserver` widgets) never clobber the outer
+/// tracker when the inner tracker finishes.
 class RxTracking {
   RxTracking._(); // Private constructor to prevent instantiation // coverage:ignore-line
 
-  // The current tracker function set by ZenObserver widget
-  static void Function(ValueNotifier)? _tracker;
+  // Stack of active tracker functions (top of stack is current tracker)
+  static final List<void Function(ValueNotifier)> _trackerStack = [];
 
-  /// Set the current tracker, called by ZenObserver before building
+  /// Push a tracker onto the tracking stack, called by ZenObserver before building.
   static void setTracker(void Function(ValueNotifier) trackFunc) {
-    _tracker = trackFunc;
-    // Use new ZenLogger.logRxTracking method
+    _trackerStack.add(trackFunc);
     ZenLogger.logRxTracking('Tracker set');
   }
 
-  /// Set a tracker that doesn't log tracking events
+  /// Push a tracker that does not log tracking events.
   ///
-  /// This method is specifically designed for the optimized ZenObserver widget to silently
-  /// track dependencies without logging or triggering additional rebuilds.
-  /// It's used when we need to collect dependencies but don't want to rebuild
-  /// the widget if the output hasn't changed.
-  ///
-  /// [trackFunc] - Function that will be called when an Rx value is accessed
+  /// Used by `RxComputed` and silent dependency collection passes.
   static void setTrackerWithoutRebuild(void Function(ValueNotifier) trackFunc) {
-    _tracker = trackFunc;
-    // No logging here to avoid cluttering logs during dependency collection
+    _trackerStack.add(trackFunc);
   }
 
-  /// Clear the tracker, called by ZenObserver after building
+  /// Pop the most recent tracker from the tracking stack.
   static void clearTracker() {
-    _tracker = null;
-    // Use new ZenLogger.logRxTracking method
+    if (_trackerStack.isNotEmpty) {
+      _trackerStack.removeLast();
+    }
     ZenLogger.logRxTracking('Tracker cleared');
   }
 
-  /// Track an Rx value, called by the Rx.call() operator
+  /// Track an Rx value against the top tracker on the stack, if any.
   static void track(ValueNotifier value) {
-    if (_tracker != null) {
+    if (_trackerStack.isNotEmpty) {
       ZenLogger.logRxTracking('Tracking ${value.runtimeType}');
-      _tracker!(value);
+      _trackerStack.last(value);
     }
-    // No "else" logging needed - this would create noise even when not tracking
   }
 }

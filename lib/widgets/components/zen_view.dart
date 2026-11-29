@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import '../../controllers/zen_controller.dart';
 import '../../core/zen_exception.dart';
 import '../scope/zen_provider.dart';
@@ -102,11 +102,8 @@ class _ZenViewElement<T extends ZenController> extends ComponentElement {
   @override
   Widget build() {
     final zenWidget = widget as ZenView<T>;
-
-    // Tree-bound resolution. Wrap in Builder for consistent BuildContext
-    // semantics — context.controller<T>() inside build() resolves correctly.
     final controller = _resolveFromTree(zenWidget);
-    return Builder(builder: (ctx) => zenWidget.build(ctx, controller));
+    return zenWidget.build(this, controller);
   }
 
   /// Resolves the controller strictly from the nearest [ZenProvider] in the tree.

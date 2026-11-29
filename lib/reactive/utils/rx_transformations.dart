@@ -34,14 +34,19 @@ extension RxTransformations<T> on Rx<T> {
   /// Switch to a new reactive value based on current value
   RxComputed<R> switchMap<R>(RxComputed<R> Function(T) mapper) {
     RxComputed<R>? currentMapped;
-    return computed(() {
+    final result = computed(() {
       final newMapped = mapper(value);
       if (currentMapped != newMapped) {
-        currentMapped?.dispose(); // coverage:ignore-line
+        currentMapped?.dispose();
         currentMapped = newMapped;
       }
       return currentMapped!.value;
     });
+    result.addDisposer(() {
+      currentMapped?.dispose();
+      currentMapped = null;
+    });
+    return result;
   }
 
   /// Take the first n values, returns null once exhausted.
@@ -88,9 +93,16 @@ extension RxNullableTransformations<T> on Rx<T?> {
     return computed(() => value ?? defaultValue);
   }
 
-  /// Filter out null values
+  /// Filter out null values, retaining the last non-null value when source becomes null.
   RxComputed<T?> whereNotNull() {
-    return computed(() => value);
+    T? lastNonNull;
+    return computed(() {
+      final current = value;
+      if (current != null) {
+        lastNonNull = current;
+      }
+      return lastNonNull;
+    });
   }
 
   /// Map only non-null values

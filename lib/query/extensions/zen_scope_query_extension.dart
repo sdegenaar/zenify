@@ -75,6 +75,8 @@ extension ZenScopeQueryExtension on ZenScope {
     required ZenQueryFetcher<T> fetcher,
     ZenQueryConfig? config,
     T? initialData,
+    String? tag,
+    List<String>? tags,
   }) {
     final query = ZenQuery<T>(
       queryKey: queryKey,
@@ -82,8 +84,9 @@ extension ZenScopeQueryExtension on ZenScope {
       config: config,
       initialData: initialData,
       scope: this, // Automatically scoped
+      tags: tags,
     );
-    put(query); // Automatically registered
+    put<ZenQuery<T>>(query, tag: tag); // Automatically registered
     return query;
   }
 
@@ -134,12 +137,16 @@ extension ZenScopeQueryExtension on ZenScope {
     required ZenQueryFetcher<T> fetcher,
     Duration staleTime = const Duration(minutes: 5),
     T? initialData,
+    String? tag,
+    List<String>? tags,
   }) {
     return putQuery<T>(
       queryKey: queryKey,
       fetcher: fetcher,
       config: ZenQueryConfig(staleTime: staleTime),
       initialData: initialData,
+      tag: tag,
+      tags: tags,
     );
   }
 }

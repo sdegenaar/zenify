@@ -1,5 +1,6 @@
 // test/widgets/zen_route_test.dart
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -102,13 +103,13 @@ void main() {
       ZenScope? capturedScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => parentModule,
             page: Builder(
               builder: (context) {
                 capturedScope = context.zenScope;
-                return const Scaffold(body: Text('Test'));
+                return const TestScaffold(body: Text('Test'));
               },
             ),
             scopeName: 'TestScope',
@@ -132,7 +133,7 @@ void main() {
       ZenScope? childScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => parentModule,
             page: Builder(
@@ -140,13 +141,13 @@ void main() {
                 parentScope = context.zenScope;
                 return Navigator(
                   pages: [
-                    MaterialPage(
+                    TestPage(
                       child: ZenRoute(
                         moduleBuilder: () => childModule,
                         page: Builder(
                           builder: (context) {
                             childScope = context.zenScope;
-                            return const Scaffold(body: Text('Child'));
+                            return const TestScaffold(body: Text('Child'));
                           },
                         ),
                         scopeName: 'ChildScope',
@@ -177,13 +178,13 @@ void main() {
       ZenScope? capturedScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => module,
             page: Builder(
               builder: (context) {
                 capturedScope = context.zenScope;
-                return const Scaffold(body: Text('Test'));
+                return const TestScaffold(body: Text('Test'));
               },
             ),
             scopeName: 'TestScope',
@@ -197,7 +198,7 @@ void main() {
       expect(capturedScope!.isDisposed, false);
 
       // Remove widget from tree
-      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await tester.pumpWidget(const TestApp(home: TestScaffold()));
       await tester.pumpAndSettle();
 
       expect(capturedScope!.isDisposed, true);
@@ -210,13 +211,13 @@ void main() {
       ParentService? foundService;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => parentModule,
             page: Builder(
               builder: (context) {
                 foundService = context.findInScope<ParentService>();
-                return Scaffold(
+                return TestScaffold(
                   body: Text(foundService?.data ?? 'null'),
                 );
               },
@@ -242,7 +243,7 @@ void main() {
       ChildService? childService;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => parentModule,
             page: Builder(
@@ -254,7 +255,7 @@ void main() {
                       parentServiceInChild =
                           context.findInScope<ParentService>();
                       childService = context.findInScope<ChildService>();
-                      return const Scaffold(body: Text('Child'));
+                      return const TestScaffold(body: Text('Child'));
                     },
                   ),
                   scopeName: 'ChildScope',
@@ -278,12 +279,12 @@ void main() {
       final module = ParentModule();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => module,
-            page: const Scaffold(body: Text('Loaded')),
+            page: const TestScaffold(body: Text('Loaded')),
             scopeName: 'TestScope',
-            loadingWidget: const Scaffold(
+            loadingWidget: const TestScaffold(
               body: Center(child: Text('Loading...')),
             ),
           ),
@@ -306,12 +307,12 @@ void main() {
       final errorModule = ErrorModule();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => errorModule,
-            page: const Scaffold(body: Text('Success')),
+            page: const TestScaffold(body: Text('Success')),
             scopeName: 'ErrorScope',
-            onError: (error) => Scaffold(
+            onError: (error) => TestScaffold(
               body: Center(child: Text('Custom Error: $error')),
             ),
           ),
@@ -329,10 +330,10 @@ void main() {
       final errorModule = ErrorModule();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => errorModule,
-            page: const Scaffold(body: Text('Success')),
+            page: const TestScaffold(body: Text('Success')),
             scopeName: 'ErrorScope',
           ),
         ),
@@ -342,7 +343,7 @@ void main() {
 
       expect(find.text('Failed to load module'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
-      expect(find.byIcon(Icons.error), findsOneWidget);
+      expect(find.text('!'), findsOneWidget);
     });
 
     testWidgets('context extensions work correctly',
@@ -353,14 +354,14 @@ void main() {
       ZenScope? zenScopeRequired;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => module,
             page: Builder(
               builder: (context) {
                 zenScope = context.zenScope;
                 zenScopeRequired = context.zenScopeRequired;
-                return const Scaffold(body: Text('Test'));
+                return const TestScaffold(body: Text('Test'));
               },
             ),
             scopeName: 'TestScope',
@@ -384,7 +385,7 @@ void main() {
       ZenScope? level2Scope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => level1Module,
             page: Builder(
@@ -395,7 +396,7 @@ void main() {
                   page: Builder(
                     builder: (context) {
                       level2Scope = context.zenScope;
-                      return const Scaffold(body: Text('Level 2'));
+                      return const TestScaffold(body: Text('Level 2'));
                     },
                   ),
                   scopeName: 'Level2',
@@ -425,7 +426,7 @@ void main() {
       ZenScope? childScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => parentModule,
             page: Builder(
@@ -436,7 +437,7 @@ void main() {
                   page: Builder(
                     builder: (context) {
                       childScope = context.zenScope;
-                      return const Scaffold(body: Text('Child'));
+                      return const TestScaffold(body: Text('Child'));
                     },
                   ),
                   scopeName: 'ChildScope',
@@ -454,7 +455,7 @@ void main() {
       expect(childScope!.isDisposed, false);
 
       // Remove parent widget
-      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await tester.pumpWidget(const TestApp(home: TestScaffold()));
       await tester.pumpAndSettle();
 
       expect(parentScope!.isDisposed, true);
@@ -469,10 +470,10 @@ void main() {
       final failableModule = FailableModule(() => shouldFail);
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => failableModule,
-            page: const Scaffold(body: Text('Success')),
+            page: const TestScaffold(body: Text('Success')),
             scopeName: 'RetryScope',
           ),
         ),
@@ -500,10 +501,10 @@ void main() {
       final module = RegisterErrorModule();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => module,
-            page: const Scaffold(body: Text('Success')),
+            page: const TestScaffold(body: Text('Success')),
             scopeName: 'RegisterErrorScope',
           ),
         ),
@@ -520,10 +521,10 @@ void main() {
       final slowModule = SlowInitModule();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => slowModule,
-            page: const Scaffold(body: Text('Loaded')),
+            page: const TestScaffold(body: Text('Loaded')),
             scopeName: 'SlowScope',
           ),
         ),
@@ -535,7 +536,7 @@ void main() {
 
       // Remove widget before init completes
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: Text('Empty'))),
+        const TestApp(home: TestScaffold(body: Text('Empty'))),
       );
 
       // Allow any pending timers to complete
@@ -557,10 +558,10 @@ void main() {
           TrackingModule('Main', initOrder, dependencies: [dependency]);
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => main,
-            page: const Scaffold(body: Text('Success')),
+            page: const TestScaffold(body: Text('Success')),
             scopeName: 'DependencyScope',
           ),
         ),
@@ -580,13 +581,13 @@ void main() {
       ServiceA? foundService;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => mainModule,
             page: Builder(
               builder: (context) {
                 foundService = context.findInScopeOrNull<ServiceA>();
-                return Scaffold(body: Text(foundService?.name ?? 'null'));
+                return TestScaffold(body: Text(foundService?.name ?? 'null'));
               },
             ),
             scopeName: 'DepTestScope',
@@ -610,10 +611,10 @@ void main() {
           TrackingModule('Main', initOrder, dependencies: [dep1, dep2]);
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => main,
-            page: const Scaffold(body: Text('Success')),
+            page: const TestScaffold(body: Text('Success')),
             scopeName: 'MultiDepScope',
           ),
         ),
@@ -632,7 +633,7 @@ void main() {
       Object? caughtError;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => module,
             page: Builder(
@@ -642,7 +643,7 @@ void main() {
                 } catch (e) {
                   caughtError = e;
                 }
-                return const Scaffold(body: Text('Test'));
+                return const TestScaffold(body: Text('Test'));
               },
             ),
             scopeName: 'TestScope',
@@ -662,13 +663,13 @@ void main() {
       ChildService? foundService;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => module,
             page: Builder(
               builder: (context) {
                 foundService = context.findInScopeOrNull<ChildService>();
-                return const Scaffold(body: Text('Test'));
+                return const TestScaffold(body: Text('Test'));
               },
             ),
             scopeName: 'TestScope',
@@ -686,7 +687,7 @@ void main() {
       Object? caughtError;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: Builder(
             builder: (context) {
               try {
@@ -694,7 +695,7 @@ void main() {
               } catch (e) {
                 caughtError = e;
               }
-              return const Scaffold(body: Text('Test'));
+              return const TestScaffold(body: Text('Test'));
             },
           ),
         ),
@@ -713,14 +714,14 @@ void main() {
       TestService? secondary;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => module,
             page: Builder(
               builder: (context) {
                 primary = context.findInScope<TestService>(tag: 'primary');
                 secondary = context.findInScope<TestService>(tag: 'secondary');
-                return Scaffold(
+                return TestScaffold(
                   body: Text('${primary?.name} ${secondary?.name}'),
                 );
               },
@@ -747,13 +748,13 @@ void main() {
       ZenScope? capturedScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => module,
             page: Builder(
               builder: (context) {
                 capturedScope = context.zenScope;
-                return const Scaffold(body: Text('Test'));
+                return const TestScaffold(body: Text('Test'));
               },
             ),
             // No scopeName provided
@@ -782,7 +783,7 @@ void main() {
       ZenScope? scope3;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => level1,
             scopeName: 'Level1',
@@ -801,7 +802,7 @@ void main() {
                         page: Builder(
                           builder: (context) {
                             scope3 = context.zenScope;
-                            return const Scaffold(body: Text('Level 3'));
+                            return const TestScaffold(body: Text('Level 3'));
                           },
                         ),
                       );
@@ -833,10 +834,10 @@ void main() {
       }
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: moduleBuilder,
-            page: const Scaffold(body: Text('Test')),
+            page: const TestScaffold(body: Text('Test')),
             scopeName: 'TestScope',
           ),
         ),
@@ -848,10 +849,10 @@ void main() {
 
       // Rebuild widget tree
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: moduleBuilder,
-            page: const Scaffold(body: Text('Test')),
+            page: const TestScaffold(body: Text('Test')),
             scopeName: 'TestScope',
           ),
         ),
@@ -863,13 +864,14 @@ void main() {
       expect(builderCallCount, 1);
     });
 
-    testWidgets('default loading widget adapts to Scaffold presence',
+    testWidgets(
+        'default loading widget renders without TestScaffold or Material',
         (WidgetTester tester) async {
       final slowModule = SlowInitModule();
 
-      // Without surrounding Scaffold
+      // Without surrounding TestScaffold
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => slowModule,
             page: const Text('Loaded'),
@@ -880,22 +882,20 @@ void main() {
 
       await tester.pump();
 
-      // Should create its own Scaffold
-      expect(find.byType(Scaffold), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(ZenLoadingIndicator), findsOneWidget);
       expect(find.textContaining('Loading'), findsOneWidget);
 
       // Wait for initialization to complete
       await tester.pumpAndSettle();
     });
 
-    testWidgets('default error widget adapts to Scaffold presence',
+    testWidgets('default error widget renders without TestScaffold or Material',
         (WidgetTester tester) async {
       final errorModule = ErrorModule();
 
-      // Without surrounding Scaffold
+      // Without surrounding TestScaffold
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => errorModule,
             page: const Text('Success'),
@@ -906,10 +906,9 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Should create its own Scaffold
-      expect(find.byType(Scaffold), findsOneWidget);
-      expect(find.byIcon(Icons.error), findsOneWidget);
+      expect(find.text('!'), findsOneWidget);
       expect(find.text('Failed to load module'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
     });
 
     testWidgets('InheritedWidget updateShouldNotify works correctly',
@@ -919,7 +918,7 @@ void main() {
       ZenScope? initialScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             key: const Key('route1'),
             moduleBuilder: () => module,
@@ -930,7 +929,7 @@ void main() {
                   scopeChangeCount++;
                   initialScope = scope;
                 }
-                return const Scaffold(body: Text('Test'));
+                return const TestScaffold(body: Text('Test'));
               },
             ),
             scopeName: 'TestScope',
@@ -943,7 +942,7 @@ void main() {
 
       // Rebuild with same scope instance (should not trigger update)
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             key: const Key('route1'),
             moduleBuilder: () => module,
@@ -954,7 +953,7 @@ void main() {
                   scopeChangeCount++;
                   initialScope = scope;
                 }
-                return const Scaffold(body: Text('Test'));
+                return const TestScaffold(body: Text('Test'));
               },
             ),
             scopeName: 'TestScope',
@@ -978,7 +977,7 @@ void main() {
       ZenScope? childScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => ParentModule(),
             scopeName: 'ParentScope',
@@ -1010,26 +1009,26 @@ void main() {
     testWidgets(
         'ZenRoute pushed via Navigator with no ZenProvider ancestor parents to rootScope',
         (WidgetTester tester) async {
-      // A route pushed via MaterialPageRoute is outside the original widget tree.
+      // A route pushed via TestPageRoute is outside the original widget tree.
       // Without a ZenProvider ancestor or explicit parentScope, it should default
       // to Zen.rootScope — a stable, well-known anchor.
       // It must NOT silently track a mutable Zen.currentScope pointer.
       ZenScope? pushedScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: Builder(
-            builder: (context) => ElevatedButton(
+            builder: (context) => TestButton(
               onPressed: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
+                  TestPageRoute(
                     builder: (_) => ZenRoute(
                       moduleBuilder: () => ParentModule(),
                       scopeName: 'PushedScope',
                       page: Builder(builder: (ctx) {
                         pushedScope = ctx.zenScope;
-                        return Scaffold(
-                          appBar: AppBar(title: const Text('Pushed')),
+                        return TestScaffold(
+                          appBar: TestAppBar(title: const Text('Pushed')),
                           body: const Text('Pushed Page'),
                         );
                       }),
@@ -1061,17 +1060,17 @@ void main() {
       ZenScope? isolatedScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => parentModule,
             scopeName: 'ParentScope',
             page: Builder(builder: (parentCtx) {
               parentScope = parentCtx.zenScope;
-              return Scaffold(
-                body: ElevatedButton(
+              return TestScaffold(
+                body: TestButton(
                   onPressed: () {
                     Navigator.of(parentCtx).push(
-                      MaterialPageRoute(
+                      TestPageRoute(
                         builder: (_) => ZenRoute(
                           moduleBuilder: () => ParentModule(),
                           scopeName: 'IsolatedScope',
@@ -1079,8 +1078,8 @@ void main() {
                           parentScope: Zen.rootScope,
                           page: Builder(builder: (ctx) {
                             isolatedScope = ctx.zenScope;
-                            return Scaffold(
-                              appBar: AppBar(title: const Text('Isolated')),
+                            return TestScaffold(
+                              appBar: TestAppBar(title: const Text('Isolated')),
                               body: const Text('Isolated'),
                             );
                           }),
@@ -1115,7 +1114,7 @@ void main() {
 
       // Mount with initial page
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: StatefulBuilder(
             builder: (context, setState) {
               return ZenRoute(
@@ -1139,7 +1138,7 @@ void main() {
 
       // Rebuild parent with updated page (simulates StatefulShellRoute branch change)
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: StatefulBuilder(
             builder: (context, setState) {
               return ZenRoute(

@@ -3,11 +3,11 @@ name: zenify-mastery
 description: Comprehensive guide for Zenify state management framework (V2+). Trigger this when working on Flutter apps using Zenify for dependency injection, reactive state (.obs), ZenQuery (caching/offline), controllers, or route-bound modules.
 ---
 
-# Zenify (V2+) Mastery Skill
+# Zenify (V2.4+) Mastery Skill
 
-Zenify is a tree-scoped Flutter state management framework combining hierarchical DI, fine-grained reactivity, and server-state management (`ZenQuery`). Zero global singletons. Zero code generation. All lifecycle disposal is automatic.
+Zenify is a tree-scoped Flutter state management framework combining hierarchical DI, fine-grained reactivity, and server-state management (`ZenQuery`). Zero third-party dependencies. Zero `material.dart` dependency (pure `widgets.dart`). Zero code generation. All lifecycle disposal is automatic.
 
-> **2,117 tests · 0 failures · >95% coverage** as of V2.0 release.
+> **2,225 tests · 0 failures · 100% coverage** as of `v2.4.0`.
 >
 > For deep dives, see the **[Reference Docs](#deep-dive-references)** at the bottom.
 
@@ -60,8 +60,8 @@ class CheckoutModule extends ZenModule {
   void register(ZenScope scope) {
     scope.put<CheckoutController>(
       CheckoutController(
-        cart: Zen.find<CartService>()!,        // root service — global lookup
-        payment: scope.find<PaymentService>()!, // ancestor scope — tree walk
+        cart: Zen.find<CartService>(),          // root service — throws if missing (non-nullable)
+        payment: scope.require<PaymentService>(), // ancestor scope — tree walk (throws if missing)
       ),
     );
     scope.put<AddressController>(AddressController());
@@ -80,14 +80,15 @@ GoRoute(
 
 // Single-controller shortcut — no module needed
 ZenProvider.create<LoginController>(
-  create: () => LoginController(auth: Zen.find<AuthService>()!),
+  create: () => LoginController(auth: Zen.find<AuthService>()),
   child: const LoginPage(),
 )
 ```
 
 **Scope inheritance rules:**
-- `ZenRoute` connects to `Zen.rootScope` as parent → `scope.find<T>()` resolves root services ✅
-- `ZenProvider` (bare) does NOT → use `Zen.find<T>()` inside controllers instead ✅
+- `ZenRoute` connects to `Zen.rootScope` as fallback parent → `scope.find<T>()` / `scope.require<T>()` resolves root services ✅
+- `ZenProvider` (bare) isolates DI lookup from `Zen.rootScope` → use `Zen.find<T>()` for root services inside controllers ✅ (standalone `ZenProvider` scopes still receive app lifecycle events and appear in `ZenDebug.allScopes` / DevTools)
+- Both `ZenProvider` and `ZenRoute` resolve full transitive `module.dependencies` graphs in topological order and call `module.onDispose(scope)` on unmount ✅
 
 ---
 
@@ -122,7 +123,7 @@ final ctrl = context.controller<CheckoutController>();
 ZenObserver(() => Text('${CartService.to.items.length} items'))
 ```
 
-> ❌ **V1 pattern removed:** `Widget build(BuildContext context)` with a magic `controller` getter no longer exists.
+> ❌ **V1 pattern removed:** `Widget build(BuildContext context)` with a magic `controller` getter and `createController` override no longer exist.
 
 ---
 
@@ -130,15 +131,15 @@ ZenObserver(() => Text('${CartService.to.items.length} items'))
 
 ```dart
 // Declare
-final count = 0.obs();           // RxInt
-final name = ''.obs();           // Rx<String>
-final isLoading = false.obs();   // RxBool — .toggle(), .isTrue, .isFalse
-final user = Rx<User?>(null);    // Nullable
-final items = <String>[].obs();  // RxList — mutating methods auto-notify
+final count = 0.obs();                 // RxInt
+final name = ''.obs();                 // Rx<String>
+final isLoading = false.obs();         // RxBool — .toggle(), .isTrue, .isFalse
+final user = Rx<User?>(null);          // Nullable
+final items = <String>[].obs();        // RxList — mutating methods auto-notify
 final map = <String, dynamic>{}.obs(); // RxMap
-final tags = <String>{}.obs();   // RxSet
+final tags = <String>{}.obs();         // RxSet
 
-// Computed — auto-tracks deps, lazy
+// Computed — auto-tracks deps, stack-safe inside nested ZenObservers
 late final greeting = computed(() => 'Hello, ${name.value}!');
 
 // Observe in UI — wrap MINIMAL subtree
@@ -162,24 +163,30 @@ class ProfileController extends ZenController {
 
   final name = ''.obs();
 
-  @override void onInit() { super.onInit(); _load(); }
+  @override
+  void onInit() {
+    super.onInit();
+    _load();
+  }
+
   Future<void> _load() async => name.value = (await _svc.getProfile()).name;
 
-  // Lifecycle: onInit → onReady → onPause / onResume → onClose
+  // Lifecycle: onInit → onReady → onPause / onResume → onClose (NOT onDispose)
 }
 
 class AuthService extends ZenService {
-  // ZenService extends ZenController — auto-permanent, no isPermanent: true needed
-  static AuthService get to => Zen.find<AuthService>()!;
+  // ZenService extends ZenController — auto-permanent in both Zen.put() and scope.put()
+  static AuthService get to => Zen.find<AuthService>();
   final isAuthenticated = false.obs();
 }
 
 // main.dart
-void main() async {
+Future<void> main() async {
   await Zen.init();
-  Zen.put(AuthService());               // ZenService — auto-permanent ✅
-  Zen.put<ThemeController>(            // plain ZenController — explicit flag required ✅
-    ThemeController(), isPermanent: true,
+  Zen.put(AuthService());                // ZenService — auto-permanent ✅
+  Zen.put<ThemeController>(              // plain ZenController — explicit flag required ✅
+    ThemeController(),
+    isPermanent: true,
   );
   runApp(const MyApp());
 }
@@ -190,25 +197,28 @@ void main() async {
 ## 6. Workers
 
 ```dart
-// All 4 workers are shorthand methods on ZenController (call inside onInit)
-debounce(query, (val) => search(val), time: const Duration(milliseconds: 300));
+// Controller-managed workers (call inside onInit — auto-disposed with controller)
+// Note: Duration is a POSITIONAL argument (no `time:` named parameter)
+debounce(query, (val) => search(val), const Duration(milliseconds: 300));
 ever(query, (val) => log(val));
 once(query, (val) => analytics.track(val));
-interval(query, (val) => suggest(val), time: const Duration(seconds: 1));
+interval(query, (val) => suggest(val), const Duration(seconds: 1));
+throttle(query, (val) => submit(val), const Duration(milliseconds: 500));
+condition(query, (val) => val.length > 2, (val) => search(val));
 
-// ZenWorkers.* static factory returns a ZenWorker with .pause()/.resume()/.dispose()
+// ZenWorkers.* static factories return a ZenWorker with .pause()/.resume()/.dispose()
 ```
 
 ---
 
-## 7. ZenQuery (Async Server State)
+## 7. ZenQuery, Mutations, Pagination & Streams
 
 ```dart
-// Define — in a controller
+// Define — in a controller (auto-tracked when created inside onInit)
 late final userQuery = ZenQuery<User>(
   queryKey: ['user', 'current'],
   fetcher: (token) async {
-    final ct = CancelToken();           // e.g. Dio's CancelToken
+    final ct = CancelToken();          // e.g. Dio's CancelToken
     token.onCancel(() => ct.cancel()); // wire cancel token
     return api.fetchCurrentUser(cancelToken: ct);
   },
@@ -225,16 +235,55 @@ late final userQuery = ZenQuery<User>(
 // Consume — .when() shorthand (cleanest)
 controller.userQuery.when(
   data: (user) => Text(user.name),
-  loading: () => const CircularProgressIndicator(),
+  loading: () => const ZenLoadingIndicator(),
   error: (e, retry) => ErrorView(e, onRetry: retry),
 );
 
-// Invalidate
-ZenQueryCache.instance.invalidateQuery('user:current');
-ZenQueryCache.instance.invalidateQueries(ZenQueryFilter(tags: ['user']));
+// Or inline without a controller (supports tags & keepPreviousData)
+ZenQueryConsumer<User>(
+  queryKey: ['user', userId],
+  tags: const ['user'],
+  keepPreviousData: true,
+  fetcher: (_) => api.fetchUser(userId),
+  data: (user) => Text(user.name),
+);
+
+// Invalidate — pass the exact same key shape (or a ZenQueryFilter)
+Zen.queryCache.invalidateQuery(['user', 'current']);
+Zen.invalidateQueries(const ZenQueryFilter(tags: ['user']));
+
+// Mutations — optimistic helpers with automatic rollback + offline queue support
+final addPost = ZenMutation.listPut<Post>(
+  queryKey: 'posts',
+  mutationFn: (post) => api.createPost(post),
+);
+
+// Void mutations work cleanly with .when()
+final deletePost = ZenMutation<void, String>(
+  mutationFn: (id) => api.deletePost(id),
+);
+deletePost.when(
+  idle: () => const Text('Delete'),
+  loading: () => const ZenLoadingIndicator(size: 18),
+  success: (_) => const Text('Deleted'),
+  error: (e) => Text('Retry: $e'),
+);
+
+// Global reactive status hooks
+ZenObserver(() => Zen.isFetching ? const Text('Syncing...') : const SizedBox.shrink());
+ZenObserver(() => Zen.isMutating ? const Text('Saving...') : const SizedBox.shrink());
+
+// Global query defaults via ZenQueryClient
+Zen.put(
+  const ZenQueryClient(
+    defaultOptions: ZenQueryClientOptions(
+      queries: ZenQueryConfig(staleTime: Duration(minutes: 5)),
+    ),
+  ),
+);
 ```
 
-> **ZenQuery vs ZenEffect:** Use `ZenQuery` for server data that benefits from caching/offline. Use `ZenEffect` for one-shot operations (save, submit, upload) with no caching.
+> **ZenQuery vs ZenEffect:** Use `ZenQuery` / `ZenMutation` for server data that benefits from caching, retries, deduplication, or offline replay. Use `ZenEffect` for local one-shot async tasks (`effect.watch(controller, ...)` auto-disposes with `controller`).
 
 ---
 
@@ -283,7 +332,9 @@ ShellRoute(
 | `ZenUpdater<T>` | React — rebuilds on `update()` | Manual / batched rebuilds |
 | `ZenQueryBuilder<T>` | Async — observes `ZenQuery` | Controller-owned queries |
 | `ZenQueryConsumer<T>` | Async — self-contained query | Standalone queries |
+| `ZenStreamQueryBuilder<T>` | Async — observes `ZenStreamQuery` | Real-time streams |
 | `ZenEffectBuilder<T>` | Async — observes `ZenEffect` | One-shot async operations |
+| `ZenLoadingIndicator` | UI — pure `widgets.dart` spinner | Material-free default loading indicator |
 
 **Key principle:** DI access and reactivity are separate concerns — compose `ZenView` + `ZenObserver`, never conflate them.
 
@@ -296,6 +347,9 @@ ShellRoute(
 | V1 `void dependencies() { register(() => ...) }` | `void register(ZenScope scope) { scope.put<T>(...) }` |
 | `ZenRoute(module: M(), child: Page())` | `ZenRoute(moduleBuilder: () => M(), page: Page())` |
 | `build(BuildContext context)` + magic `controller` getter | `build(BuildContext context, MyController controller)` |
+| `void onDispose()` on `ZenController` | `void onClose()` on `ZenController` |
+| `Zen.find<T>()!` (unnecessary `!`) | `Zen.find<T>()` (non-nullable; use `Zen.findOrNull<T>()` if nullable) |
+| `debounce(rx, fn, time: Duration(...))` | `debounce(rx, fn, const Duration(...))` (positional) |
 | `Zen.put(CartController())` for UI state | `ZenProvider.create` or `ZenRoute` + module |
 | Reading `.value` outside `ZenObserver` | Wrap in `ZenObserver(() => ...)` |
 | `FutureBuilder` for network data | `ZenQuery` + `.when()` |
@@ -319,15 +373,16 @@ ShellRoute(
 
 ---
 
-## 12. Key Verified V2 Behaviours
+## 12. Key Verified V2.3 Behaviours
 
-1. `scope.find<T>()` **walks the parent chain upward** — resolves from any ancestor scope.
-2. `ZenRoute` **connects to `Zen.rootScope` as parent** — root services accessible inside `register()`.
-3. `ZenProvider` (bare) **does NOT** connect to `Zen.rootScope` — use `Zen.find<T>()` in controllers.
-4. `ZenService` is **auto-permanent** — `isPermanent: true` flag is redundant.
+1. `scope.find<T>()` and `scope.require<T>()` **walk the parent chain upward** — resolving from any ancestor scope. `scope.exists<T>()` is side-effect-free and never instantiates lazy factories.
+2. `ZenRoute` **connects to `Zen.rootScope` as fallback parent** — root services are accessible via `scope.require<T>()` inside `register()`.
+3. `ZenProvider` (bare) **isolates DI parent lookup** from `Zen.rootScope` (use `Zen.find<T>()` for root services), while remaining visible to `ZenLifecycleManager`, `ZenDebug.allScopes`, and DevTools.
+4. `ZenService` is **auto-permanent** in both `Zen.put()` and `scope.put()` — `isPermanent: true` is redundant.
 5. `ZenController` is **not auto-permanent** — pass `isPermanent: true` explicitly for global registration.
-6. `ZenObserver` is **not scope-bound** — works with both tree-scoped and globally-registered state.
+6. `ZenObserver` is **not scope-bound** — works with both tree-scoped and globally-registered state, with stack-based tracking for nested `RxComputed` / `ZenObserver` widgets.
 7. `ZenView` is **strictly tree-bound** — `Zen.put<T>()` + `ZenView<T>` always throws `ZenControllerNotFoundException`.
+8. **Zero `material.dart` dependency** — Zenify's entire `lib/` surface uses `package:flutter/widgets.dart` / `foundation.dart` only, ready for Flutter 3.50+.
 
 ---
 

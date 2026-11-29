@@ -1,116 +1,227 @@
 // lib/devtools/service_extensions.dart
-// coverage:ignore-file
-// This file registers dart:developer service extensions which can only
-// be invoked by an active DevTools connection. The callbacks cannot be
-// exercised in unit tests. Tested manually via DevTools integration.
+import 'dart:convert';
 import 'dart:developer' as developer;
-import '../debug/zen_debug.dart';
-import '../utils/zen_scope_inspector.dart';
+import 'package:flutter/foundation.dart';
 import '../core/zen_scope.dart';
+import '../debug/zen_debug.dart';
+import '../di/zen_di.dart';
 import '../query/core/zen_query_cache.dart';
+import '../query/core/zen_query_filter.dart';
+import '../query/logic/zen_query.dart';
+import '../query/queue/zen_mutation_queue.dart';
+import '../utils/zen_scope_inspector.dart';
 
-/// Service extensions for DevTools integration
+/// Service extensions for DevTools integration.
 ///
-/// These extensions allow the DevTools extension to query the running app
-/// for scope hierarchy, dependencies, and other debug information.
+/// These extensions allow `zenify_devtools_extension` to query the running app
+/// for scope hierarchy, queries, mutations, offline queue, and system metrics.
 class ZenServiceExtensions {
   static bool _registered = false;
 
-  /// Register all Zenify service extensions
+  /// All registered service extension method names.
+  static const List<String> extensionNames = [
+    'ext.zenify.getScopes',
+    'ext.zenify.getQueries',
+    'ext.zenify.getQueryStats',
+    'ext.zenify.invalidateQuery',
+    'ext.zenify.refetchQuery',
+    'ext.zenify.cancelQuery',
+    'ext.zenify.resetQuery',
+    'ext.zenify.removeQuery',
+    'ext.zenify.batchFilterAction',
+    'ext.zenify.clearQueries',
+    'ext.zenify.getMutations',
+    'ext.zenify.getMutationQueue',
+    'ext.zenify.replayMutationQueue',
+    'ext.zenify.getStats',
+    'ext.zenify.getMetrics',
+  ];
+
+  /// Register all Zenify service extensions.
   ///
-  /// Call this once during app initialization, typically in main()
-  /// Only registers in debug mode - no overhead in release builds.
+  /// Call this once during app initialization, typically via `Zen.init()`.
+  /// Only registers in debug mode — zero overhead in release builds.
   static void registerExtensions() {
-    if (_registered) return;
+    if (!kDebugMode || _registered) return;
     _registered = true;
 
-    // Register scope inspection extension
-    developer.registerExtension(
-      'ext.zenify.getScopes',
-      (method, parameters) async {
-        final scopes = _buildScopeHierarchy();
-        return developer.ServiceExtensionResponse.result(
-          '{"scopes": ${_scopesToJson(scopes)}}',
-        );
-      },
-    );
-
-    // Register query cache extensions
-    developer.registerExtension(
-      'ext.zenify.getQueries',
-      (method, parameters) async {
-        final queries = _getQueryList();
-        return developer.ServiceExtensionResponse.result(
-          '{"queries": ${_queriesToJson(queries)}}',
-        );
-      },
-    );
-
-    developer.registerExtension(
-      'ext.zenify.getQueryStats',
-      (method, parameters) async {
-        final stats = ZenQueryCache.instance.getStats();
-        return developer.ServiceExtensionResponse.result(
-          '{"stats": ${_mapToJson(stats)}}',
-        );
-      },
-    );
-
-    developer.registerExtension(
-      'ext.zenify.invalidateQuery',
-      (method, parameters) async {
-        final queryKey = parameters['queryKey'];
-        if (queryKey != null) {
-          ZenQueryCache.instance.invalidateQuery(queryKey);
-        }
-        return developer.ServiceExtensionResponse.result('{"success": true}');
-      },
-    );
-
-    developer.registerExtension(
-      'ext.zenify.refetchQuery',
-      (method, parameters) async {
-        final queryKey = parameters['queryKey'];
-        if (queryKey != null) {
-          await ZenQueryCache.instance.refetchQuery(queryKey);
-        }
-        return developer.ServiceExtensionResponse.result('{"success": true}');
-      },
-    );
-
-    developer.registerExtension(
-      'ext.zenify.clearQueries',
-      (method, parameters) async {
-        ZenQueryCache.instance.clear();
-        return developer.ServiceExtensionResponse.result('{"success": true}');
-      },
-    );
-
-    // Register system stats extension
-    developer.registerExtension(
-      'ext.zenify.getStats',
-      (method, parameters) async {
-        final stats = ZenDebug.getSystemStats();
-        return developer.ServiceExtensionResponse.result(
-          '{"stats": ${_statsToJson(stats)}}',
-        );
-      },
-    );
-
-    // Register comprehensive metrics extension
-    developer.registerExtension(
-      'ext.zenify.getMetrics',
-      (method, parameters) async {
-        final metrics = _buildMetrics();
-        return developer.ServiceExtensionResponse.result(
-          '{"metrics": ${_mapToJson(metrics)}}',
-        );
-      },
-    );
+    for (final name in extensionNames) {
+      developer.registerExtension(name, handleExtension);
+    }
   }
 
-  /// Build comprehensive metrics
-  static Map<String, dynamic> _buildMetrics() {
+  /// Dispatches a DevTools service extension call and returns a JSON response.
+  ///
+  /// Exposed for unit testing so every extension endpoint and its serialized
+  /// JSON schema can be verified without requiring a live VM Service connection.
+  @visibleForTesting
+  static Future<developer.ServiceExtensionResponse> handleExtension(
+    String method,
+    Map<String, String> parameters,
+  ) async {
+    try {
+      final payload = await dispatch(method, parameters);
+      return developer.ServiceExtensionResponse.result(jsonEncode(payload));
+    } catch (e) {
+      return developer.ServiceExtensionResponse.result(
+        jsonEncode({'success': false, 'error': e.toString()}),
+      );
+    }
+  }
+
+  /// Core dispatcher returning structured JSON-encodable maps for each extension.
+  @visibleForTesting
+  static Future<Map<String, dynamic>> dispatch(
+    String method,
+    Map<String, String> parameters,
+  ) async {
+    switch (method) {
+      case 'ext.zenify.getScopes':
+        return {'scopes': buildScopeHierarchy()};
+
+      case 'ext.zenify.getQueries':
+        return {'queries': getQueryList()};
+
+      case 'ext.zenify.getQueryStats':
+        return {'stats': ZenQueryCache.instance.getStats()};
+
+      case 'ext.zenify.invalidateQuery':
+        final queryKey = parameters['queryKey'];
+        if (queryKey != null) {
+          for (final query in _findQueriesByKey(queryKey)) {
+            query.invalidate();
+          }
+        }
+        return {'success': true};
+
+      case 'ext.zenify.refetchQuery':
+        final queryKey = parameters['queryKey'];
+        if (queryKey != null) {
+          for (final query in _findQueriesByKey(queryKey)) {
+            await query.refetch();
+          }
+        }
+        return {'success': true};
+
+      case 'ext.zenify.cancelQuery':
+        final queryKey = parameters['queryKey'];
+        if (queryKey != null) {
+          final reason = parameters['reason'] ?? 'Cancelled from DevTools';
+          for (final query in _findQueriesByKey(queryKey)) {
+            query.cancel(reason);
+          }
+        }
+        return {'success': true};
+
+      case 'ext.zenify.resetQuery':
+        final queryKey = parameters['queryKey'];
+        if (queryKey != null) {
+          for (final query in _findQueriesByKey(queryKey)) {
+            query.reset();
+          }
+        }
+        return {'success': true};
+
+      case 'ext.zenify.removeQuery':
+        final queryKey = parameters['queryKey'];
+        if (queryKey != null) {
+          final matches = _findQueriesByKey(queryKey);
+          if (matches.isEmpty) {
+            ZenQueryCache.instance.removeQuery(queryKey);
+          } else {
+            for (final query in matches) {
+              ZenQueryCache.instance.removeQuery(query.cacheKey);
+            }
+          }
+        }
+        return {'success': true};
+
+      case 'ext.zenify.batchFilterAction':
+        final action = parameters['action'];
+        final tag = parameters['tag'];
+        final pattern = parameters['pattern'];
+
+        final filter = ZenQueryFilter(
+          queryKey: pattern,
+          tags: tag != null ? [tag] : null,
+        );
+
+        switch (action) {
+          case 'invalidate':
+            ZenQueryCache.instance.invalidateQueries(filter);
+            break;
+          case 'refetch':
+            await ZenQueryCache.instance.refetchQueries(filter);
+            break;
+          case 'cancel':
+            ZenQueryCache.instance.cancelQueries(filter);
+            break;
+          case 'reset':
+            ZenQueryCache.instance.resetQueries(filter);
+            break;
+          case 'remove':
+            ZenQueryCache.instance.removeQueries(filter);
+            break;
+        }
+        return {'success': true};
+
+      case 'ext.zenify.clearQueries':
+        ZenQueryCache.instance.clear();
+        return {'success': true};
+
+      case 'ext.zenify.getMutations':
+        return {
+          'mutations': {
+            'isMutating': Zen.isMutating,
+            'activeMutations': Zen.activeMutations.value,
+            'queuedMutations': ZenMutationQueue.instance.pendingCount,
+          },
+        };
+
+      case 'ext.zenify.getMutationQueue':
+        final jobs = ZenMutationQueue.instance.pendingJobs
+            .map((j) => {
+                  'id': j.id,
+                  'mutationKey': j.mutationKey,
+                  'action': j.action.name,
+                  'payload': j.payload,
+                  'createdAt': j.createdAt.millisecondsSinceEpoch,
+                  'retryCount': j.retryCount,
+                })
+            .toList();
+        return {'queue': jobs};
+
+      case 'ext.zenify.replayMutationQueue':
+        await ZenMutationQueue.instance.process();
+        return {'success': true};
+
+      case 'ext.zenify.getStats':
+        return {'stats': ZenDebug.getSystemStats()};
+
+      case 'ext.zenify.getMetrics':
+        return {'metrics': buildMetrics()};
+
+      default:
+        return {'error': 'Unknown extension method: $method'};
+    }
+  }
+
+  /// Resolves queries by exact cache key or by matching unscoped `queryKey`
+  /// (so DevTools actions work on both global and scoped queries).
+  static List<ZenQuery> _findQueriesByKey(String queryKey) {
+    final exact = ZenQueryCache.instance.getQuery(queryKey);
+    if (exact != null && !exact.isDisposed) {
+      return [exact];
+    }
+    return ZenQueryCache.instance
+        .getAllQueries()
+        .where((q) => !q.isDisposed && q.queryKey == queryKey)
+        .toList();
+  }
+
+  /// Build comprehensive metrics matching `ZenifyMetrics.fromJson`.
+  @visibleForTesting
+  static Map<String, dynamic> buildMetrics() {
     final allScopes = ZenDebug.allScopes;
     final queryStats = ZenQueryCache.instance.getStats();
 
@@ -118,6 +229,7 @@ class ZenServiceExtensions {
     int totalServices = 0;
 
     for (final scope in allScopes) {
+      if (scope.isDisposed) continue;
       final breakdown = ZenScopeInspector.getDependencyBreakdown(scope);
       totalControllers += (breakdown['controllers'] as List).length;
       totalServices += (breakdown['services'] as List).length;
@@ -137,60 +249,78 @@ class ZenServiceExtensions {
       'loadingQueries': queryStats['loading'],
       'errorQueries': queryStats['error'],
       'staleQueries': queryStats['stale'],
+      'activeFetches': Zen.activeFetches.value,
+      'isFetching': Zen.isFetching,
+      'activeMutations': Zen.activeMutations.value,
+      'isMutating': Zen.isMutating,
+      'queuedMutations': ZenMutationQueue.instance.pendingCount,
     };
   }
 
-  /// Get list of all queries with their metadata
-  static List<Map<String, dynamic>> _getQueryList() {
+  /// Get list of all queries with their metadata matching `QueryCacheData.fromJson`.
+  @visibleForTesting
+  static List<Map<String, dynamic>> getQueryList() {
     final queries = ZenQueryCache.instance.getAllQueries();
-    return queries.map((query) => _queryToMap(query)).toList();
+    return queries.where((q) => !q.isDisposed).map(queryToMap).toList();
   }
 
-  /// Convert a query to a map
-  static Map<String, dynamic> _queryToMap(dynamic query) {
+  /// Convert a typed [ZenQuery] to a JSON-serializable map matching
+  /// `QueryCacheData.fromJson` in `zenify_devtools_extension`.
+  @visibleForTesting
+  static Map<String, dynamic> queryToMap(ZenQuery query) {
+    String? dataPreview;
+    if (query.hasData && query.data.value != null) {
+      final val = query.data.value;
+      try {
+        dataPreview = val.toString();
+      } catch (_) {
+        dataPreview = '<${val.runtimeType}>';
+      }
+    }
+
+    final timestampMs = query.lastFetchTime?.millisecondsSinceEpoch;
+
     return {
       'queryKey': query.queryKey,
-      'status': query.status.value.toString().split('.').last,
-      'dataTimestamp': query.dataTimestamp?.millisecondsSinceEpoch,
-      'lastFetch': query.lastFetch?.millisecondsSinceEpoch,
+      'status': query.status.value.name,
+      'dataTimestamp': timestampMs,
+      'lastFetch': timestampMs,
       'isStale': query.isStale,
       'isLoading': query.isLoading.value,
       'hasError': query.hasError,
-      'errorMessage': query.error?.toString(),
-      'fetchCount': query.fetchCount ?? 0,
-      'scopeId': query.scopeId,
+      'errorMessage': query.error.value?.toString(),
+      'fetchCount': query.fetchCount,
+      'scopeId': query.scope?.id,
+      'tags': query.tags,
+      'data': dataPreview,
+      'fetchStatus': query.fetchStatus.value.name,
     };
   }
 
-  /// Convert queries to JSON
-  static String _queriesToJson(List<Map<String, dynamic>> queries) {
-    final buffer = StringBuffer('[');
-    for (var i = 0; i < queries.length; i++) {
-      if (i > 0) buffer.write(',');
-      buffer.write(_mapToJson(queries[i]));
-    }
-    buffer.write(']');
-    return buffer.toString();
-  }
-
-  /// Build hierarchical scope tree starting from root
-  static List<Map<String, dynamic>> _buildScopeHierarchy() {
+  /// Build hierarchical scope tree starting from root scopes (including standalone
+  /// `ZenProvider` root scopes).
+  @visibleForTesting
+  static List<Map<String, dynamic>> buildScopeHierarchy() {
     final allScopes = ZenDebug.allScopes;
-    if (allScopes.isEmpty) return [];
-
-    // Find root scope(s)
     final rootScopes = allScopes.where((s) => s.parent == null).toList();
-
-    return rootScopes.map((root) => _scopeToMap(root)).toList();
+    return rootScopes.map(scopeToMap).toList();
   }
 
-  /// Convert a scope and its children to a map recursively
-  static Map<String, dynamic> _scopeToMap(ZenScope scope) {
+  /// Convert a scope and its children to a map recursively matching `ScopeData.fromJson`.
+  @visibleForTesting
+  static Map<String, dynamic> scopeToMap(ZenScope scope) {
     final breakdown = ZenScopeInspector.getDependencyBreakdown(scope);
+    String kind = 'page';
+    if (scope.parent == null) {
+      kind = 'root';
+    } else if (scope.name?.toLowerCase().contains('module') == true) {
+      kind = 'module';
+    }
 
     return {
       'id': scope.id,
       'name': scope.name ?? 'Unnamed',
+      'kind': kind,
       'parentId': scope.parent?.id,
       'parentName': scope.parent?.name,
       'isDisposed': scope.isDisposed,
@@ -198,70 +328,7 @@ class ZenServiceExtensions {
       'controllers': breakdown['controllers'] ?? [],
       'services': breakdown['services'] ?? [],
       'others': breakdown['others'] ?? [],
-      'children': scope.childScopes.map((child) => _scopeToMap(child)).toList(),
+      'children': scope.childScopes.map(scopeToMap).toList(),
     };
-  }
-
-  /// Convert scope list to JSON string
-  static String _scopesToJson(List<Map<String, dynamic>> scopes) {
-    final buffer = StringBuffer('[');
-    for (var i = 0; i < scopes.length; i++) {
-      if (i > 0) buffer.write(',');
-      buffer.write(_mapToJson(scopes[i]));
-    }
-    buffer.write(']');
-    return buffer.toString();
-  }
-
-  /// Convert stats to JSON string
-  static String _statsToJson(Map<String, dynamic> stats) {
-    return _mapToJson(stats);
-  }
-
-  /// Simple JSON encoder for maps
-  static String _mapToJson(Map<String, dynamic> map) {
-    final buffer = StringBuffer('{');
-    var first = true;
-
-    map.forEach((key, value) {
-      if (!first) buffer.write(',');
-      first = false;
-
-      buffer.write('"$key":');
-      buffer.write(_valueToJson(value));
-    });
-
-    buffer.write('}');
-    return buffer.toString();
-  }
-
-  /// Convert value to JSON string
-  static String _valueToJson(dynamic value) {
-    if (value == null) return 'null';
-    if (value is String) return '"${_escapeJson(value)}"';
-    if (value is num || value is bool) return value.toString();
-    if (value is List) {
-      final buffer = StringBuffer('[');
-      for (var i = 0; i < value.length; i++) {
-        if (i > 0) buffer.write(',');
-        buffer.write(_valueToJson(value[i]));
-      }
-      buffer.write(']');
-      return buffer.toString();
-    }
-    if (value is Map) {
-      return _mapToJson(value as Map<String, dynamic>);
-    }
-    return '"$value"';
-  }
-
-  /// Escape JSON special characters
-  static String _escapeJson(String str) {
-    return str
-        .replaceAll('\\', '\\\\')
-        .replaceAll('"', '\\"')
-        .replaceAll('\n', '\\n')
-        .replaceAll('\r', '\\r')
-        .replaceAll('\t', '\\t');
   }
 }

@@ -58,11 +58,7 @@ example/devtools_options.yaml
 # excluded from pub.dev to keep the package download lean.
 example/web/
 
-# ---- Internal planning docs (not user-facing) --------------
-# Note: doc/ guides ARE kept — they're linked from the README and
-# resolve correctly on both GitHub and pub.dev.
-doc/PROJECT_EVALUATION.md
-
-# ---- Scratch / one-off scripts ----------------------------
+# ---- Scratch / one-off scripts & crash logs ---------------
 scratch_migrate.py
+flutter_*.log
 

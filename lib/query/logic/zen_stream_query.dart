@@ -67,7 +67,8 @@ class ZenStreamQuery<T> extends ZenController {
     // ⭐ AUTOMATIC CHILD CONTROLLER TRACKING
     // If a parent controller is currently initializing (onInit is running),
     // automatically register this query with it for automatic disposal
-    if (ZenController.currentParentController != null) {
+    if (ZenController.currentParentController != null &&
+        !ZenController.currentParentController!.isDisposed) {
       ZenController.currentParentController!.trackController(this);
     }
 
@@ -166,7 +167,6 @@ class ZenStreamQuery<T> extends ZenController {
     ZenLogger.logDebug('Stream resumed: $queryKey');
   }
 
-  // coverage:ignore-start
   void _handleLifecycleChange(AppLifecycleState state) {
     // Only auto-pause if configured (opt-in, like ZenQuery)
     if (!config.autoPauseOnBackground) {
@@ -208,7 +208,6 @@ class ZenStreamQuery<T> extends ZenController {
         break;
     }
   }
-  // coverage:ignore-end
 
   void setData(T newData) {
     data.value = newData;

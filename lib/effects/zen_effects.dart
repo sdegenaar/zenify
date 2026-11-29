@@ -131,7 +131,10 @@ class ZenEffect<T> {
 
 /// Extension for easy effect watching with your worker system
 extension ZenEffectWatch<T> on ZenEffect<T> {
-  /// Unified watch method for all effect aspects using ZenWorkers directly
+  /// Unified watch method for all effect aspects using ZenWorkers directly.
+  ///
+  /// Automatically registers a disposer with [controller] so watchers are
+  /// cleaned up when the controller is disposed.
   void Function() watch(
     ZenController controller, {
     void Function(T?)? onData,
@@ -139,8 +142,8 @@ extension ZenEffectWatch<T> on ZenEffect<T> {
     void Function(Object?)? onError,
     String? name,
   }) {
-    if (isDisposed) {
-      return () {}; // Return no-op disposer for disposed effects
+    if (isDisposed || controller.isDisposed) {
+      return () {}; // Return no-op disposer for disposed effects/controllers
     }
 
     final disposers = <ZenWorker>[];
@@ -160,12 +163,15 @@ extension ZenEffectWatch<T> on ZenEffect<T> {
       disposers.add(handle);
     }
 
-    // Return combined disposer
-    return () {
+    void disposeWatchers() {
       for (final handle in disposers) {
         handle.dispose();
       }
-    };
+    }
+
+    controller.addDisposer(disposeWatchers);
+
+    return disposeWatchers;
   }
 
   /// Convenience method for watching only data changes

@@ -311,14 +311,14 @@ class LifecycleController extends ZenController {
   }
 
   @override
-  void onDispose() {
+  void onClose() {
     // Effects are automatically disposed when the controller is disposed
     // But you can manually dispose them if needed
     if (!dataEffect.isDisposed) {
       dataEffect.dispose();
     }
-    
-    super.onDispose();
+
+    super.onClose();
   }
 }
 ```
@@ -403,10 +403,10 @@ class CounterController extends ZenController {
 }
 ```
 ## Example App
-See the [zenify_showcase](../examples/zenify_showcase) for a complete demonstration of ZenEffects in action:
-``` bash
+See the [Effects Demo](../example/lib/demos/03_effects) in the unified showcase app for a complete demonstration of ZenEffects in action:
+```bash
 # Run the example
-cd examples/zenify_showcase
+cd example
 flutter run
 ```
 The example app demonstrates:

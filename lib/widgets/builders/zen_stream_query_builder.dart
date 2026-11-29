@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:zenify/zenify.dart';
 
 /// A widget that builds itself based on the state of a [ZenStreamQuery].
@@ -97,9 +97,11 @@ class _ZenStreamQueryBuilderState<T> extends State<ZenStreamQueryBuilder<T>> {
   }
 
   void _detachListeners(ZenStreamQuery<T> query) {
-    query.status.removeListener(_onStateChange);
-    query.data.removeListener(_onStateChange);
-    query.error.removeListener(_onStateChange);
+    if (!query.isDisposed) {
+      query.status.removeListener(_onStateChange);
+      query.data.removeListener(_onStateChange);
+      query.error.removeListener(_onStateChange);
+    }
   }
 
   void _onStateChange() {
@@ -143,7 +145,7 @@ class _ZenStreamQueryBuilderState<T> extends State<ZenStreamQueryBuilder<T>> {
         child: Text(
           // coverage:ignore-line
           'Stream Error: $error', // coverage:ignore-line
-          style: const TextStyle(color: Colors.red),
+          style: const TextStyle(color: Color(0xFFD32F2F)),
         ),
       );
     }
@@ -154,7 +156,7 @@ class _ZenStreamQueryBuilderState<T> extends State<ZenStreamQueryBuilder<T>> {
       return widget.loading!();
     }
 
-    return const Center(child: CircularProgressIndicator());
+    return const Center(child: ZenLoadingIndicator());
   }
 
   Widget _buildDataState(BuildContext context, T data) {

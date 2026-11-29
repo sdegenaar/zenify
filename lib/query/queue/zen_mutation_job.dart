@@ -34,11 +34,15 @@ class ZenMutationJob {
       };
 
   factory ZenMutationJob.fromJson(Map<String, dynamic> json) {
+    final rawPayload = json['payload'];
+    final payload = rawPayload is Map
+        ? Map<String, dynamic>.from(rawPayload)
+        : const <String, dynamic>{};
     return ZenMutationJob(
       id: json['id'] as String,
       mutationKey: json['mutationKey'] as String,
       action: ZenMutationAction.values[json['action'] as int],
-      payload: json['payload'] as Map<String, dynamic>,
+      payload: payload,
       createdAt: DateTime.parse(json['createdAt'] as String),
       retryCount: json['retryCount'] as int? ?? 0,
     );

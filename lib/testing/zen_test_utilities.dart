@@ -1,5 +1,5 @@
 // lib/testing/zen_test_utilities.dart
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../controllers/zen_controller.dart';
 import '../core/zen_scope.dart';
 import '../core/zen_logger.dart';

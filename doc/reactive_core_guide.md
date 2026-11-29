@@ -512,10 +512,10 @@ class ResourceController extends ZenController {
   }
   
   @override
-  void onDispose() {
+  void onClose() {
     _subscription.cancel();
     // Reactive values are automatically disposed by ZenController
-    super.onDispose();
+    super.onClose();
   }
 }
 ```

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:zenify/zenify.dart';
 
 /// Widget-scoped dependency injection provider
@@ -9,8 +9,9 @@ import 'package:zenify/zenify.dart';
 /// Architecture:
 /// - Automatic parent scope discovery from widget tree
 /// - Supports both direct scope provision and module-based creation
-/// - Clean lifecycle management (widget disposal = scope disposal)
-/// - No global state - pure widget tree-based
+/// - Transitive module dependency resolution in topological order
+/// - Clean lifecycle management (widget disposal = `module.onDispose` + scope disposal)
+/// - Isolated widget tree DI lookup
 ///
 /// Usage patterns:
 ///
@@ -114,6 +115,7 @@ class ZenProvider extends StatefulWidget {
 class _ZenProviderState extends State<ZenProvider> {
   late ZenScope _scope;
   late bool _isOwner; // Track if we created the scope (and should dispose it)
+  List<ZenModule> _loadedModules = const [];
   bool _isInitialized = false;
 
   @override
@@ -158,65 +160,75 @@ class _ZenProviderState extends State<ZenProvider> {
 
     // Create the scope with parent
     _scope = ZenScope(name: scopeName, parent: parentScope);
-
-    // Mark as owner since we created it
     _isOwner = true;
 
     ZenLogger.logDebug(
         '✨ Created scope from module: $scopeName (parent: ${parentScope?.name ?? 'none'})');
 
-    // Register all dependency modules first
-    for (final dependency in module.dependencies) {
-      ZenLogger.logDebug(
-          '📦 Registering dependency module: ${dependency.name}');
-      dependency.register(_scope);
+    // Resolve full transitive dependency graph in topological order
+    final loadOrder = ZenModuleRegistry.resolveDependencyOrder([module]);
+    _loadedModules = loadOrder;
+
+    for (final mod in loadOrder) {
+      ZenLogger.logDebug('📦 Registering module: ${mod.name}');
+      mod.register(_scope);
     }
 
-    // Then register the main module
-    module.register(_scope);
-    ZenLogger.logDebug('📦 Registered module: ${module.name}');
-
     // Run async initialization in the background
-    // Dependencies are already registered, so this is for async setup tasks
-    _runAsyncInitialization(module);
+    _runAsyncInitialization(loadOrder, _scope);
 
     _isInitialized = true;
   }
 
-  void _runAsyncInitialization(ZenModule module) {
-    _doAsyncInit(module);
+  void _runAsyncInitialization(List<ZenModule> modules, ZenScope scope) {
+    _doAsyncInit(modules, scope);
   }
 
-  Future<void> _doAsyncInit(ZenModule module) async {
+  Future<void> _doAsyncInit(List<ZenModule> modules, ZenScope scope) async {
     try {
-      // Initialize dependency modules first
-      for (final dependency in module.dependencies) {
-        await dependency.onInit(_scope);
-        ZenLogger.logDebug(
-            '✅ Initialized dependency module: ${dependency.name}');
+      for (final mod in modules) {
+        if (scope.isDisposed) return;
+        await mod.onInit(scope);
+        if (scope.isDisposed) return;
+        ZenLogger.logDebug('✅ Initialized module: ${mod.name}');
       }
-
-      // Then initialize the main module
-      await module.onInit(_scope);
-      ZenLogger.logInfo('✅ Module ${module.name} fully initialized');
+      ZenLogger.logInfo('✅ Module ${modules.last.name} fully initialized');
     } catch (e, stack) {
-      // Surface to Flutter's error system — visible in the debug overlay
-      // and logged to the console in release mode.
+      if (scope.isDisposed) return;
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: e,
           stack: stack,
           library: 'zenify',
           context: ErrorDescription(
-              'during async initialization of module ${module.name}'),
+              'during async initialization of module ${modules.last.name}'),
         ),
       );
     }
   }
 
-  @override // coverage:ignore-line
+  void _disposeOwnedScope() {
+    if (!_isOwner || _scope.isDisposed) return;
+
+    // Dispose loaded modules in reverse dependency order before disposing scope
+    for (final mod in _loadedModules.reversed) {
+      try {
+        mod.onDispose(_scope);
+        // coverage:ignore-start
+      } catch (e, stack) {
+        ZenLogger.logError('Error disposing module ${mod.name}', e, stack);
+      }
+      // coverage:ignore-end
+    }
+    _loadedModules = const [];
+
+    _scope.dispose();
+    ZenLogger.logDebug('🗑️ Scope disposed: ${_scope.name}');
+  }
+
+  @override
   void didUpdateWidget(ZenProvider oldWidget) {
-    super.didUpdateWidget(oldWidget); // coverage:ignore-line
+    super.didUpdateWidget(oldWidget);
 
     // Handle changes to provided scope instance.
     // We explicitly DO NOT recreate the scope if moduleBuilder changes,
@@ -224,44 +236,29 @@ class _ZenProviderState extends State<ZenProvider> {
     // changes reference on every build. To recreate a module-based scope,
     // developers should provide a new Key.
     if (widget.scope != oldWidget.scope) {
-      // coverage:ignore-line
-      // Dispose the old scope if we own it
-      if (_isOwner && !_scope.isDisposed) {
-        // coverage:ignore-line
-        _scope.dispose(); // coverage:ignore-line
-        ZenLogger.logDebug(
-            '🗑️ Disposed old scope: ${_scope.name}'); // coverage:ignore-line
-      }
+      _disposeOwnedScope();
 
-      // Reset initialization state
-      _isInitialized = false; // coverage:ignore-line
+      _isInitialized = false;
 
-      // Initialize the new scope
       if (widget.scope != null) {
-        // coverage:ignore-line
-        _scope = widget.scope!; // coverage:ignore-line
-        _isOwner = false; // coverage:ignore-line
-        _isInitialized = true; // coverage:ignore-line
+        _scope = widget.scope!;
+        _isOwner = false;
+        _loadedModules = const [];
+        _isInitialized = true;
       } else {
-        _initializeScope(); // coverage:ignore-line
+        _initializeScope();
       }
     }
   }
 
   @override
   void dispose() {
-    // Only dispose the scope if we created it
-    if (_isOwner && !_scope.isDisposed) {
-      _scope.dispose();
-      ZenLogger.logDebug('🗑️ Scope disposed: ${_scope.name}');
-    }
+    _disposeOwnedScope();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // For moduleBuilder, ensure we wait for initialization
-    // This should be instant since registration is synchronous
     if (widget.moduleBuilder != null && !_isInitialized) {
       return const SizedBox.shrink();
     }
@@ -294,7 +291,6 @@ class ZenScopeProvider extends InheritedWidget {
 
   @override
   bool updateShouldNotify(ZenScopeProvider oldWidget) {
-    // Only notify if the scope instance changed
     return scope != oldWidget.scope;
   }
 }
@@ -316,7 +312,6 @@ extension ZenScopeExtension on BuildContext {
     return scope;
   }
 
-  /// Finds the nearest [ZenScope] above this context.
   /// Finds a dependency in the current scope
   T findInScope<T>({String? tag}) {
     final scope = zenScopeRequired;

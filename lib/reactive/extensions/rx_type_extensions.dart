@@ -374,6 +374,18 @@ extension RxBoolExtensions on Rx<bool> {
     }
     // coverage:ignore-end
   }
+
+  /// Check if boolean is true (with reactive tracking)
+  bool get isTrue {
+    RxTracking.track(this);
+    return value;
+  }
+
+  /// Check if boolean is false (with reactive tracking)
+  bool get isFalse {
+    RxTracking.track(this);
+    return !value;
+  }
 }
 
 // ============================================================================

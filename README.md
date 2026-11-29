@@ -15,7 +15,7 @@
 ```dart
 // Hierarchical DI with automatic cleanup
 scope.put<UserService>(UserService());
-final service = scope.find<UserService>()!;
+final service = scope.require<UserService>();
 
 // Reactive state that just works
 final count = 0.obs();
@@ -96,9 +96,9 @@ This isn't just a design goal — it's enforced throughout the entire framework.
 
 **Controller lifecycle** is tied directly to `State.dispose()`. When the widget leaves the tree, the controller is disposed — no framework-level singleton registry involved.
 
-**Query cache** is scoped per `ZenRoute`. Navigating away disposes the cache with the scope. There is no shared global cache that leaks state across different user sessions or routes.
+**Query cache** supports both global queries and `ZenRoute`-scoped queries. Scoped queries automatically dispose and evict their cached data and tags when their scope leaves the tree.
 
-**Reactivity** (`.obs()`, `ZenObserver`, `ZenUpdater`) is built on plain Dart objects and `InheritedWidget` notifications. There is no global event bus and no hidden dependency tracking.
+**Reactivity** (`.obs()`, `ZenObserver`, `ZenUpdater`) is built on Flutter's `ValueNotifier` and plain Dart objects with stack-safe dependency tracking — zero third-party dependencies and zero `material.dart` coupling.
 
 The result: what you see in your widget tree is *exactly* what resolves your dependencies. Zenify is predictable, deeply linkable, and fully `BuildContext`-safe from the ground up — not as a documented limitation, but as an architectural guarantee.
 
@@ -150,7 +150,7 @@ Now here's the same thing with Zenify:
 class ProfileModule extends ZenModule {
   @override
   void register(ZenScope scope) {
-    final api = scope.find<ApiClient>()!;          // resolved from parent scope automatically
+    final api = scope.require<ApiClient>(); // resolved from parent scope automatically
     scope.putLazy<UserRepository>(() => UserRepository(api));
     scope.putLazy<ProfileImageService>(() => ProfileImageService(api));
     scope.put<ProfileController>(ProfileController());
@@ -231,7 +231,7 @@ flowchart TD
 
 ```yaml
 dependencies:
-  zenify: ^2.3.1
+  zenify: ^2.4.0
 ```
 
 ### 2. Initialize
@@ -415,7 +415,7 @@ ZenUpdater<CartController>(
 controller.productsQuery.when(
   data: (products) => ProductList(products: products),
   loading: () => const CircularProgressIndicator(),
-  error: (e) => Text('Error: $e'),
+  error: (e, retry) => ErrorView(e, onRetry: retry),
 )
 ```
 
@@ -446,7 +446,7 @@ class AppModule extends ZenModule {
 class UserModule extends ZenModule {
   @override
   void register(ZenScope scope) {
-    final db = scope.find<DatabaseService>()!;
+    final db = scope.require<DatabaseService>();
     scope.putLazy<UserRepository>(() => UserRepository(db));
     scope.putLazy<UserController>(() => UserController());
   }
@@ -528,8 +528,8 @@ class CartService extends ZenService {
   void addToCart(Product product) => items.add(CartItem.fromProduct(product));
 }
 
-// Register once at startup
-Zen.put<CartService>(CartService(), isPermanent: true);
+// Register once at startup (ZenService is automatically permanent)
+Zen.put<CartService>(CartService());
 
 // Use anywhere — widgets, controllers, helpers
 CartService.to.addToCart(product);
@@ -541,7 +541,7 @@ For app-wide reactive state that belongs to no single page, use `Zen.put` + the 
 
 ```dart
 class ThemeController extends ZenController {
-  static ThemeController get to => Zen.find<ThemeController>()!;
+  static ThemeController get to => Zen.find<ThemeController>();
 
   final isDark = false.obs();
   final accentColor = Colors.blue.obs();
@@ -579,7 +579,8 @@ final postsQuery = ZenInfiniteQuery<PostPage>(
 );
 
 // Auto-load next page when reaching end
-if (index == postsQuery.data.length - 1) postsQuery.fetchNextPage();
+final pages = postsQuery.data.value ?? const [];
+if (index == pages.length - 1) postsQuery.fetchNextPage();
 ```
 
 ### Global Query & Mutation Hooks (`Zen.isFetching`, `Zen.isMutating`)
@@ -616,8 +617,15 @@ final createPost = ZenMutation.listPut<Post>(
 
 // Advanced — full control
 final mutation = ZenMutation<User, UpdateArgs>(
-  onMutate: (args) => userQuery.data.value = args.toUser(),
-  onError: (err, args, old) => userQuery.data.value = old,
+  mutationFn: (args) => api.updateUser(args),
+  onMutate: (args) {
+    final previous = userQuery.data.value;
+    userQuery.setData(args.toUser());
+    return previous;
+  },
+  onError: (err, args, old) {
+    if (old is User) userQuery.setData(old);
+  },
 );
 ```
 
@@ -676,11 +684,17 @@ void main() {
   // Optional: configure logging
   ZenConfig.applyEnvironment(ZenEnvironment.development);
 
-  // Optional: set global query defaults
-  Zen.queryCache.setDefaultConfig(ZenQueryConfig(
-    staleTime: Duration(minutes: 5),
-    cacheTime: Duration(hours: 1),
-  ));
+  // Optional: set global query defaults via ZenQueryClient
+  Zen.put(
+    const ZenQueryClient(
+      defaultOptions: ZenQueryClientOptions(
+        queries: ZenQueryConfig(
+          staleTime: Duration(minutes: 5),
+          cacheTime: Duration(hours: 1),
+        ),
+      ),
+    ),
+  );
 
   runApp(const MyApp());
 }
@@ -786,10 +800,11 @@ void main() {
 }
 ```
 
-**3-Tab Inspector:**
-1. **Scope Inspector** — Visualize your entire DI hierarchy
-2. **Query Cache Viewer** — Monitor, refetch, and invalidate queries
-3. **Metrics Dashboard** — Live metrics to identify bottlenecks
+**4-Tab Inspector:**
+1. **Scopes** — Visualize your 3-tier DI hierarchy (`RootScope`, modules, pages)
+2. **Query Cache** — Monitor, refetch, cancel, reset, and batch-invalidate queries
+3. **Mutations** — Track active mutations and inspect/replay the offline mutation queue
+4. **Metrics** — Live scope, controller, service, query, and mutation counters
 
 [Learn more →](https://pub.dev/packages/zenify_devtools_extension)
 
@@ -829,7 +844,7 @@ void main() {
 Run the unified showcase application (`cd example && flutter run`) or explore individual demo directories:
 - [Interactive Showcase](example/lib/main.dart) — All features in a runnable gallery
 - [01 Counter](example/lib/demos/01_counter) — Simple reactive 3-step pattern
-- [02 Reactivity](example/lib/demos/02_reactivity) — Observable values, fine-grained Obx, and Workers
+- [02 Reactivity](example/lib/demos/02_reactivity) — Observable values, fine-grained `ZenObserver`, and Workers
 - [03 Effects](example/lib/demos/03_effects) — ZenEffects async lifecycle management
 - [04 Scopes & DI](example/lib/demos/04_scopes_and_di) — Canonical GoRouter ShellRoute and standard Navigator DI
 - [05 ZenQuery](example/lib/demos/05_zen_query) — Query caching, invalidation, mutations, infinite & stream queries, batch cache operations (`ZenQueryFilter`)

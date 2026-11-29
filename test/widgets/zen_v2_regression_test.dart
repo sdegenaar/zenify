@@ -9,7 +9,8 @@
 //
 // ignore_for_file: deprecated_member_use
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -50,7 +51,7 @@ class ReactiveOwnedView extends ZenView<CountController> {
       children: [
         // Must rebuild when count.value changes via ZenObserver
         ZenObserver(() => Text('reactive:${controller.count.value}')),
-        ElevatedButton(
+        TestButton(
           onPressed: controller.incrementReactive,
           child: const Text('inc'),
         ),
@@ -75,7 +76,7 @@ class IdUpdaterView extends ZenView<CountController> {
           id: 'counter-b',
           builder: (ctx, ctrl) => Text('b:${ctrl.plainCount}'),
         ),
-        ElevatedButton(
+        TestButton(
           onPressed: () => controller.incrementPlain('counter-a'),
           child: const Text('inc-a'),
         ),
@@ -108,7 +109,7 @@ void main() {
       int buildsB = 0;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create(
             create: () => ctrl,
             child: Column(
@@ -149,7 +150,7 @@ void main() {
     testWidgets('ZenView with ID-targeted ZenUpdater inside', (tester) async {
       final ctrl = CountController();
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create(
             create: () => ctrl,
             child: const IdUpdaterView(),
@@ -176,7 +177,7 @@ void main() {
       CountController? capturedCtrl;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create<CountController>(
             create: () {
               final c = CountController();
@@ -195,7 +196,7 @@ void main() {
       expect(capturedCtrl!.disposed, isFalse);
 
       // Remove widget from tree
-      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pumpWidget(const TestApp(home: SizedBox()));
       await tester.pumpAndSettle();
 
       expect(capturedCtrl!.disposed, isTrue);
@@ -203,7 +204,7 @@ void main() {
 
     testWidgets('controller is NOT in global scope', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create<CountController>(
             create: CountController.new,
             child: Builder(
@@ -228,7 +229,7 @@ void main() {
     testWidgets('ZenObserver inside owned view rebuilds on .obs() change',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create(
             create: () => CountController(),
             child: const ReactiveOwnedView(),
@@ -246,7 +247,7 @@ void main() {
 
     testWidgets('two owned instances react independently', (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: Row(
             children: [
               Flexible(
@@ -288,7 +289,7 @@ void main() {
       CountController? receivedCtrl;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create<CountController>(
             create: () => CountController()..plainCount = 99,
             child: ZenConsumer<CountController>(

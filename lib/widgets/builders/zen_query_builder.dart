@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import '../../core/zen_logger.dart';
 import '../../query/logic/zen_query.dart';
 import 'package:zenify/query/core/zen_query_enums.dart';
+import '../components/zen_loading_indicator.dart';
 
 /// A widget that builds itself based on the state of a [ZenQuery].
 ///
@@ -241,8 +242,8 @@ class _ZenQueryBuilderState<T> extends State<ZenQueryBuilder<T>> {
     }
     // 3. Loading
     else if (status == ZenQueryStatus.loading) {
-      child = widget.loading?.call() ??
-          const Center(child: CircularProgressIndicator());
+      child =
+          widget.loading?.call() ?? const Center(child: ZenLoadingIndicator());
     }
     // 4. Error
     else if (status == ZenQueryStatus.error && error != null) {

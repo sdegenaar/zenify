@@ -1,11 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import '../../controllers/zen_controller.dart';
 import '../components/zen_view.dart';
 
 /// Widget that provides a [ZenController] to a subtree via composition.
 ///
-/// Resolves the controller from the nearest [ZenProvider] ancestor, with
-/// a fallback to global DI (`Zen.put()`). Fails fast — throws a clear error
+/// Resolves the controller strictly from the nearest [ZenProvider] ancestor
+/// in the widget tree. Fails fast — throws [ZenControllerNotFoundException]
 /// if the controller is not found, rather than rendering nothing silently.
 ///
 /// ## Reactivity
@@ -48,12 +48,9 @@ class _ZenConsumerState<T extends ZenController> extends State<ZenConsumer<T>> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Resolves via scope → global DI. Throws ZenControllerNotFoundException if not found.
-    // This is intentional: fail fast with a clear error beats silent blank widget.
     _dependency = context.controller<T>(tag: widget.tag);
   }
 
-  // coverage:ignore-start
   @override
   void didUpdateWidget(ZenConsumer<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -61,18 +58,13 @@ class _ZenConsumerState<T extends ZenController> extends State<ZenConsumer<T>> {
       _dependency = context.controller<T>(tag: widget.tag);
     }
   }
-  // coverage:ignore-end
 
   @override
   Widget build(BuildContext context) {
-    // If _dependency is null here, didChangeDependencies threw before we
-    // could assign it. That error is already propagating through Flutter's
-    // error handling — return a shrink so the framework can report it cleanly.
-    // In normal operation this branch is never reached.
     assert(
       _dependency != null,
       'ZenConsumer<$T>: controller not found. '
-      'Ensure ZenProvider.create<$T>() or Zen.put<$T>() exists above this widget.',
+      'Ensure ZenProvider.create<$T>() or ZenProvider(moduleBuilder: ...) exists above this widget.',
     );
     if (_dependency == null) return const SizedBox.shrink();
     return widget.builder(context, _dependency!);

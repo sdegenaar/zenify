@@ -23,8 +23,9 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   RxResult<V?> tryRemoveKey(Object? key) {
     return RxResult.tryExecute(() {
       final newMap = Map<K, V>.from(value);
+      final hadKey = newMap.containsKey(key);
       final removed = newMap.remove(key);
-      if (removed != null) value = newMap;
+      if (hadKey) value = newMap;
       return removed;
     }, 'remove map key');
   }
@@ -267,10 +268,5 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   Map<RK, RV> cast<RK, RV>() {
     RxTracking.track(this);
     return value.cast<RK, RV>();
-  }
-
-  /// Convenience method to refresh listeners
-  void refresh() {
-    value = value;
   }
 }

@@ -8,6 +8,11 @@ import '../utils/rx_logger.dart';
 class RxFuture<T> extends ValueNotifier<AsyncSnapshot<T>> {
   Future<T>? _currentFuture;
   Future<T> Function()? _futureFactory;
+  bool _disposed = false;
+  final List<VoidCallback> _cleanupCallbacks = [];
+
+  /// Whether this RxFuture has been disposed.
+  bool get isDisposed => _disposed;
 
   RxFuture([Future<T>? initialFuture]) : super(const AsyncSnapshot.waiting()) {
     if (initialFuture != null) {
@@ -57,12 +62,12 @@ class RxFuture<T> extends ValueNotifier<AsyncSnapshot<T>> {
   void _watchFuture(Future<T> future) {
     future.then(
       (data) {
-        if (_currentFuture == future) {
+        if (!_disposed && _currentFuture == future) {
           value = AsyncSnapshot.withData(ConnectionState.done, data);
         }
       },
       onError: (error, stackTrace) {
-        if (_currentFuture == future) {
+        if (!_disposed && _currentFuture == future) {
           // Enhanced error handling with centralized logging
           final rxError = error is RxException
               ? error
@@ -226,7 +231,8 @@ class RxFuture<T> extends ValueNotifier<AsyncSnapshot<T>> {
   RxFuture<R> map<R>(R Function(T data) mapper) {
     final result = RxFuture<R>();
 
-    addListener(() {
+    void listener() {
+      if (result._disposed) return;
       if (hasData) {
         try {
           result.trySetData(mapper(data as T));
@@ -238,12 +244,30 @@ class RxFuture<T> extends ValueNotifier<AsyncSnapshot<T>> {
       } else {
         result.setLoading(); // coverage:ignore-line
       }
+    }
+
+    addListener(listener);
+    result._cleanupCallbacks.add(() {
+      if (!_disposed) {
+        removeListener(listener);
+      }
     });
 
     return result;
   }
 
   @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final cleanup in _cleanupCallbacks) {
+      cleanup();
+    }
+    _cleanupCallbacks.clear();
+    super.dispose();
+  }
+
+  @override
   String toString() =>
-      'RxFuture<$T>(loading: $isLoading, hasData: $hasData, hasError: $hasError)';
+      'RxFuture<$T>(loading: ${super.value.connectionState == ConnectionState.waiting}, hasData: ${super.value.hasData}, hasError: ${super.value.hasError})';
 }

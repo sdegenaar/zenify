@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -64,7 +65,7 @@ void main() {
       var errorCaught = false;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             moduleBuilder: () => _SimpleModule(),
             child: ZenUpdater<_SimpleController>(
@@ -92,7 +93,7 @@ void main() {
 
       // With onInitial
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onInitial: () => const Text('Initial Disposed State'),
@@ -107,7 +108,7 @@ void main() {
 
       // Without onInitial
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenEffectBuilder<String>(
             effect: effect,
             onLoading: () => const Text('Loading'),
@@ -131,7 +132,7 @@ void main() {
 
       // 1. Test default error widget (when widget.error is null)
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenStreamQueryBuilder<String>(
             query: streamQuery,
             builder: (context, data) => Text('Data: $data'),
@@ -152,7 +153,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenStreamQueryBuilder<String>(
             query: query2,
             keepPreviousData: false,
@@ -164,7 +165,7 @@ void main() {
       // Same query instance update with data
       controller.add('new_data');
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenStreamQueryBuilder<String>(
             query: streamQuery,
             builder: (context, data) => Text('Data: $data'),
@@ -188,7 +189,7 @@ void main() {
 
       // 1. Module async initialization failure surfaces to FlutterError.reportError
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             moduleBuilder: () => _InitThrowingModule(),
             child: const Text('Child Content'),
@@ -206,7 +207,7 @@ void main() {
       final scope2 = Zen.createScope(name: 'scope_2');
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             scope: scope1,
             child: const Text('Scope 1'),
@@ -215,7 +216,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             scope: scope2,
             child: const Text('Scope 2'),
@@ -229,7 +230,7 @@ void main() {
     testWidgets('ZenRoute handles module disposal exceptions safely',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => _DisposeThrowingModule(),
             page: const Text('Route Page'),
@@ -242,7 +243,7 @@ void main() {
 
       // Unmount ZenRoute to trigger dispose()
       await tester.pumpWidget(
-        const MaterialApp(
+        const TestApp(
           home: Text('Empty'),
         ),
       );
@@ -255,7 +256,7 @@ void main() {
       final count = 0.obs();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenObserver(() => Text('Count: ${count.value}')),
         ),
       );

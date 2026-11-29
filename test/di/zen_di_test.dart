@@ -1,5 +1,6 @@
 // test/controllers/zen_di_test.dart
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -478,7 +479,7 @@ void main() {
       bool disposerCalled = false;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: Builder(
             builder: (context) {
               final controller = TestController('widget-disposal');
@@ -499,7 +500,7 @@ void main() {
       expect(controller!.value, 'widget-disposal');
 
       // Remove the widget
-      await tester.pumpWidget(const MaterialApp(home: Text('Empty')));
+      await tester.pumpWidget(const TestApp(home: Text('Empty')));
       await tester.pumpAndSettle();
 
       // Manually dispose for test
@@ -513,7 +514,7 @@ void main() {
     // ✅ NEW: Test for error handling in lifecycle methods
     testWidgets('should handle errors in lifecycle methods gracefully',
         (WidgetTester tester) async {
-      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await tester.pumpWidget(const TestApp(home: TestScaffold()));
 
       final controller = ErrorProneController();
 
@@ -529,7 +530,7 @@ void main() {
     // ✅ NEW: Test for multiple lifecycle calls
     testWidgets('should handle multiple lifecycle calls correctly',
         (WidgetTester tester) async {
-      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await tester.pumpWidget(const TestApp(home: TestScaffold()));
 
       final controller = TestController('multiple-calls');
       Zen.put<TestController>(controller);

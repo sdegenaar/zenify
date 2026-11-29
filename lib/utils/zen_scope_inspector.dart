@@ -1,6 +1,7 @@
 // lib/debug/zen_scope_inspector.dart
-import '../core/zen_scope.dart';
 import '../controllers/zen_controller.dart';
+import '../controllers/zen_service.dart';
+import '../core/zen_scope.dart';
 
 /// Debugging and introspection utilities for ZenScope
 /// Separated from core functionality to keep ZenScope clean
@@ -84,10 +85,12 @@ class ZenScopeInspector {
 
     final dependencies = scope.getAllDependencies();
 
-    // Categorize dependencies
+    // Categorize dependencies (check ZenService before ZenController since ZenService extends ZenController)
     for (final instance in dependencies) {
       final typeName = instance.runtimeType.toString();
-      if (instance is ZenController) {
+      if (instance is ZenService) {
+        services.add(typeName);
+      } else if (instance is ZenController) {
         controllers.add(typeName);
       } else if (typeName.toLowerCase().contains('service')) {
         services.add(typeName);

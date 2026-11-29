@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -23,8 +24,8 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
+      TestApp(
+        home: TestScaffold(
           body: ZenQueryBuilder<String>(
             query: query,
             builder: (context, data) => Text(data),
@@ -48,8 +49,8 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
+      TestApp(
+        home: TestScaffold(
           body: ZenQueryBuilder<String>(
             query: query,
             builder: (context, data) => Text(data),
@@ -70,8 +71,8 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
+      TestApp(
+        home: TestScaffold(
           body: ZenQueryBuilder<String>(
             query: query,
             builder: (context, data) => Text(data),
@@ -97,8 +98,8 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
+      TestApp(
+        home: TestScaffold(
           body: ZenQueryBuilder<String>(
             query: query,
             showStaleData: true,
@@ -136,8 +137,8 @@ void main() {
 
     // Build the widget tree ONCE
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
+      TestApp(
+        home: TestScaffold(
           body: ValueListenableBuilder<ZenQuery<String>>(
             valueListenable: queryNotifier,
             builder: (context, query, child) {
@@ -195,8 +196,8 @@ void main() {
           ZenQuery<String>(queryKey: 'wrapper', fetcher: (_) async => 'data');
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: ZenQueryBuilder<String>(
               query: query,
               builder: (context, data) => Text(data),
@@ -224,8 +225,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: ZenQueryBuilder<String>(
               query: query,
               builder: (context, data) => Text(data),
@@ -257,8 +258,8 @@ void main() {
       final queryNotifier = ValueNotifier<ZenQuery<String>>(query1);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: ValueListenableBuilder<ZenQuery<String>>(
               valueListenable: queryNotifier,
               builder: (context, query, child) {

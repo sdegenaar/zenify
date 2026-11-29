@@ -42,7 +42,12 @@ class _CacheEntry<T> {
 /// - Smart refetching (Focus/Reconnect)
 class ZenQueryCache {
   ZenQueryCache._() {
-    // Start observing app lifecycle via ZenLifecycleManager
+    ensureLifecycleObserver();
+  }
+
+  /// Ensures this cache is subscribed to [ZenLifecycleManager] app lifecycle events.
+  /// Called during construction and re-called by [Zen.init] after [Zen.reset].
+  void ensureLifecycleObserver() {
     ZenLifecycleManager.instance.addLifecycleListener(_onLifecycleChanged);
   }
 
@@ -295,7 +300,11 @@ class ZenQueryCache {
 
     final keysToRemove = List<String>.from(scopeQueries);
     for (final key in keysToRemove) {
+      _cache[key]?.expiryTimer?.cancel();
+      _cache.remove(key);
       _queries.remove(key);
+      _pendingFetches.remove(key);
+      _unindexTags(key);
     }
 
     _scopeQueries.remove(scopeId);
@@ -490,8 +499,8 @@ class ZenQueryCache {
 
       final data = config.fromJson!(entry['data'] as Map<String, dynamic>);
 
-      // Update memory cache
-      updateCache(key, data, timestamp);
+      // Populate memory cache with original persisted timestamp without re-writing storage
+      _setCacheEntry(key, data, timestamp, cacheTime);
 
       ZenLogger.logDebug('Hydrated query: $key');
       return data;
@@ -641,6 +650,28 @@ class ZenQueryCache {
     return DateTime.now().difference(entry.timestamp) <= staleDuration;
   }
 
+  /// Check if non-expired cached data exists for [queryKey].
+  bool hasCachedData(Object queryKey) {
+    final normalizedKey = QueryKey.normalize(queryKey);
+    final entry = _cache[normalizedKey];
+    return entry != null && !entry.isExpired;
+  }
+
+  /// Clear cached data for [queryKey] while preserving any registered [ZenQuery]
+  /// instance so rollbacks, invalidations, and subsequent refetches still work.
+  void clearCacheEntry(Object queryKey) {
+    final normalizedKey = QueryKey.normalize(queryKey);
+    _cache[normalizedKey]?.expiryTimer?.cancel();
+    _cache.remove(normalizedKey);
+
+    final query = _queries[normalizedKey];
+    if (query != null && !query.isDisposed) {
+      query.data.value = null;
+      query.status.value = ZenQueryStatus.idle;
+      query.update();
+    }
+  }
+
   /// Get cached data for a query
   T? getCachedData<T>(Object queryKey) {
     // Changed to Object
@@ -667,19 +698,35 @@ class ZenQueryCache {
   /// Functionally update cached data for all queries matching [filter].
   ///
   /// [updater] receives the previous data and returns new data for each matching query.
-  /// Automatically updates the in-memory cache, active query UI listeners, and storage persistence.
+  /// Queries whose data type does not match [T] are safely skipped.
   void setQueriesData<T>(
     ZenQueryFilter filter,
     T Function(T? oldData) updater,
   ) {
     final matchingKeys = getMatchingKeys(filter);
+    int updatedCount = 0;
     for (final key in matchingKeys) {
+      final query = _queries[key];
+      if (query != null && query is! ZenQuery<T>) {
+        ZenLogger.logDebug(
+          'Skipping setQueriesData<$T> for "$key": query type is ${query.runtimeType}',
+        );
+        continue;
+      }
+      final entry = _cache[key];
+      if (entry != null && !entry.isExpired && entry.data is! T?) {
+        ZenLogger.logDebug(
+          'Skipping setQueriesData<$T> for "$key": cached type is ${entry.data.runtimeType}',
+        );
+        continue;
+      }
       final oldData = getCachedData<T>(key);
       final newData = updater(oldData);
       updateCache(key, newData, DateTime.now());
+      updatedCount++;
     }
     ZenLogger.logDebug(
-      'Batch updated data for ${matchingKeys.length} queries matching filter',
+      'Batch updated data for $updatedCount queries matching filter',
     );
   }
 
@@ -741,7 +788,7 @@ class ZenQueryCache {
   void invalidateQueries([dynamic filterOrPredicate]) {
     if (filterOrPredicate == null) {
       int count = 0;
-      for (final query in _queries.values) {
+      for (final query in _queries.values.toList()) {
         if (!query.isDisposed) {
           query.invalidate();
           count++;
@@ -756,13 +803,13 @@ class ZenQueryCache {
       ZenLogger.logDebug(
           'Invalidated ${matching.length} queries matching filter');
     } else if (filterOrPredicate is bool Function(String key)) {
-      for (final key in _queries.keys) {
+      for (final key in _queries.keys.toList()) {
         if (filterOrPredicate(key)) {
           invalidateQuery(key);
         }
       }
     } else if (filterOrPredicate is bool Function(ZenQuery query)) {
-      for (final query in _queries.values) {
+      for (final query in _queries.values.toList()) {
         if (!query.isDisposed && filterOrPredicate(query)) {
           query.invalidate();
         }
@@ -846,11 +893,11 @@ class ZenQueryCache {
   }
 
   /// Refetch a query by key
-  Future<void> refetchQuery(String queryKey) async {
-    // coverage:ignore-line
-    final query = _queries[queryKey]; // coverage:ignore-line
-    if (query != null) {
-      await query.refetch(); // coverage:ignore-line
+  Future<void> refetchQuery(Object queryKey) async {
+    final normalizedKey = QueryKey.normalize(queryKey);
+    final query = _queries[normalizedKey];
+    if (query != null && !query.isDisposed) {
+      await query.refetch();
     }
   }
 
@@ -995,6 +1042,16 @@ class ZenQueryCache {
     _scopeQueries.clear();
     _tagIndex.clear();
     _retryWhenOnlineQueue.clear(); // Prevent stale query references after reset
+  }
+
+  /// Complete reset of cache state, network subscription, online status, and storage.
+  /// Called automatically by `Zen.reset()`.
+  void reset() {
+    clear();
+    _networkSubscription?.cancel();
+    _networkSubscription = null;
+    _isOnline = true;
+    _storage = null;
   }
 
   /// Get comprehensive cache statistics

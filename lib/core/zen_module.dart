@@ -1,6 +1,7 @@
 // lib/core/zen_module.dart
-import 'zen_scope.dart';
+import 'zen_exception.dart';
 import 'zen_logger.dart';
+import 'zen_scope.dart';
 
 /// Abstract class for organizing related dependencies into modules
 abstract class ZenModule {
@@ -34,6 +35,18 @@ abstract class ZenModule {
 class ZenModuleRegistry {
   static final Map<String, ZenModule> _modules = {};
 
+  /// Collect transitive dependencies, validate for cycles, and return modules
+  /// in topological load order (dependencies before dependents).
+  ///
+  /// Throws [ZenCircularDependencyException] if a cycle is detected.
+  static List<ZenModule> resolveDependencyOrder(List<ZenModule> modules) {
+    if (modules.isEmpty) return const [];
+
+    final allModules = _collectAllDependencies(modules);
+    _validateDependencyGraph(allModules);
+    return _calculateLoadOrder(allModules);
+  }
+
   /// Register and load modules with dependency resolution
   ///
   /// Validates upfront, then loads in correct order.
@@ -44,25 +57,12 @@ class ZenModuleRegistry {
   ) async {
     if (modules.isEmpty) return;
 
-    // 1. Collect all dependencies
-    final allModules = _collectAllDependencies(modules);
-
-    // 2. Validate - throws if circular dependencies
-    _validateDependencyGraph(allModules);
-
-    // 3. Dependency resolution is complete:
-    //    _collectAllDependencies() already recursively collected every
-    //    transitive dependency declared by each module. If a module object
-    //    is reachable from the root list, all its sub-dependencies are too.
-    //    No additional "missing dependency" check is needed here.
-
-    // 4. Calculate load order
-    final loadOrder = _calculateLoadOrder(allModules);
+    final loadOrder = resolveDependencyOrder(modules);
 
     ZenLogger.logInfo(
         'Loading ${loadOrder.length} modules: ${loadOrder.map((m) => m.name).join(' → ')}');
 
-    // 5. Load modules in dependency order
+    // Load modules in dependency order
     for (final module in loadOrder) {
       // Skip if already loaded
       if (_modules.containsKey(module.name)) {
@@ -137,15 +137,25 @@ class ZenModuleRegistry {
 
     final visited = <String>{};
     final visiting = <String>{};
+    final path = <String>[];
 
     void visit(String moduleName) {
       if (visited.contains(moduleName)) return;
 
       if (visiting.contains(moduleName)) {
-        throw StateError('Circular dependency detected: $moduleName');
+        final cycleStart = path.indexOf(moduleName);
+        final chain = [
+          ...path.sublist(cycleStart),
+          moduleName,
+        ];
+        throw ZenCircularDependencyException(
+          typeName: moduleName,
+          dependencyChain: chain,
+        );
       }
 
       visiting.add(moduleName);
+      path.add(moduleName);
 
       final module = moduleMap[moduleName];
       if (module != null) {
@@ -154,6 +164,7 @@ class ZenModuleRegistry {
         }
       }
 
+      path.removeLast();
       visiting.remove(moduleName);
       visited.add(moduleName);
     }

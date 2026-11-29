@@ -119,13 +119,29 @@ class ZenQuery<T> extends ZenController {
   /// Timestamp of last successful fetch
   DateTime? _lastFetchTime;
 
+  /// Public read-only timestamp of the last successful fetch (used by DevTools)
+  DateTime? get lastFetchTime => _lastFetchTime;
+
+  /// Total number of fetch attempts executed by this query (used by DevTools)
+  int _fetchCount = 0;
+  int get fetchCount => _fetchCount;
+
+  /// The key under which this query and its cached data are stored in [ZenQueryCache].
+  /// Scoped queries use `<scope.id>:<queryKey>` to isolate cache entries per scope.
+  String get cacheKey => scope != null ? '${scope!.id}:$queryKey' : queryKey;
+
+  /// Monotonic generation incremented on cancel/reset/pause/dispose so an in-flight
+  /// retry loop exits immediately instead of firing stale retry attempts.
+  int _fetchGeneration = 0;
+
   /// Current fetch operation (for deduplication)
   Future<T>? _currentFetch;
 
-  /// Number of current retry attempt
-
   /// Timer for background refetching
   Timer? _refetchTimer;
+
+  /// Timer for retry backoff delay (genuinely cancelled on cancel/pause/reset/dispose)
+  Timer? _retryTimer;
 
   /// Whether to register this query in the cache
   final bool _registerInCache;
@@ -171,7 +187,8 @@ class ZenQuery<T> extends ZenController {
     // ⭐ AUTOMATIC CHILD CONTROLLER TRACKING
     // If a parent controller is currently initializing (onInit is running),
     // automatically register this query with it for automatic disposal
-    if (ZenController.currentParentController != null) {
+    if (ZenController.currentParentController != null &&
+        !ZenController.currentParentController!.isDisposed) {
       ZenController.currentParentController!.trackController(this);
     }
 
@@ -200,8 +217,8 @@ class ZenQuery<T> extends ZenController {
     // Setup background refetch if enabled
     _setupBackgroundRefetch();
 
-    // Setup enabled listener
-    ZenWorkers.ever(this.enabled, (isEnabled) {
+    // Setup enabled listener (controller-managed so it auto-disposes with query)
+    ever<bool>(this.enabled, (isEnabled) {
       if (isEnabled && !_isDisposed) {
         // When re-enabled, fetch if stale or idle
         if (isStale || status.value == ZenQueryStatus.idle) {
@@ -217,7 +234,7 @@ class ZenQuery<T> extends ZenController {
   void _registerInScope() {
     if (scope == null) return;
 
-    final scopedKey = '${scope!.id}:$queryKey';
+    final scopedKey = cacheKey;
     ZenQueryCache.instance.registerScoped(this, scopedKey, scope!.id);
 
     if (autoDispose) {
@@ -319,6 +336,7 @@ class ZenQuery<T> extends ZenController {
   }
 
   Future<T> _fetchWithRetry() async {
+    final int generation = _fetchGeneration;
     int retryAttempt = 0;
 
     while (true) {
@@ -329,6 +347,7 @@ class ZenQuery<T> extends ZenController {
       // Create new token for this attempt
       final token = ZenCancelToken('Refetching $queryKey');
       _currentCancelToken = token;
+      _fetchCount++;
 
       // Update status to loading
       // Only set loading status if we don't have data (real or placeholder) to show
@@ -349,7 +368,7 @@ class ZenQuery<T> extends ZenController {
         final result = await fetcher(token);
 
         // If cancelled during await, don't update state
-        if (token.isCancelled) {
+        if (token.isCancelled || generation != _fetchGeneration) {
           if (hasData) return data.value!;
           throw ZenCancellationException('Request cancelled');
         }
@@ -373,15 +392,18 @@ class ZenQuery<T> extends ZenController {
 
         // Cache the result if caching is enabled
         if (_registerInCache) {
-          ZenQueryCache.instance.updateCache(queryKey, result, _lastFetchTime!);
+          ZenQueryCache.instance.updateCache(cacheKey, result, _lastFetchTime!);
         }
 
         return result;
       } catch (e, s) {
-        if (token.isCancelled || e is ZenCancellationException) {
+        if (token.isCancelled ||
+            generation != _fetchGeneration ||
+            e is ZenCancellationException) {
           // If cancelled, we generally don't treat it as an error state
           if (hasData) return data.value!;
-          rethrow;
+          if (e is ZenCancellationException) rethrow;
+          throw ZenCancellationException('Request cancelled');
         }
 
         // coverage:ignore-start
@@ -411,6 +433,11 @@ class ZenQuery<T> extends ZenController {
             throw const ZenOfflineException(
               'Query paused — will retry automatically when resumed.',
             );
+          }
+
+          if (token.isCancelled || generation != _fetchGeneration) {
+            if (hasData) return data.value!;
+            throw ZenCancellationException('Request cancelled');
           }
 
           // Retry
@@ -451,23 +478,34 @@ class ZenQuery<T> extends ZenController {
     }
   }
 
-  /// Completer for cancelling in-flight retry delay timers on disposal or pause
+  /// Completer for cancelling in-flight retry delay timers on disposal, pause, cancel, or reset
   Completer<void>? _retryCancelCompleter;
 
   Future<void> _cancellableDelay(Duration delay) {
+    _cancelRetryTimer();
     final completer = Completer<void>();
     _retryCancelCompleter = completer;
-    return Future.any([
-      Future.delayed(delay),
-      completer.future,
-    ]);
+    _retryTimer = Timer(delay, () {
+      _retryTimer = null;
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    return completer.future;
+  }
+
+  void _cancelRetryTimer() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    if (_retryCancelCompleter != null && !_retryCancelCompleter!.isCompleted) {
+      _retryCancelCompleter!.complete();
+    }
+    _retryCancelCompleter = null;
   }
 
   void _cancelPendingRequest() {
-    if (_retryCancelCompleter != null && !_retryCancelCompleter!.isCompleted) {
-      _retryCancelCompleter!.complete();
-      _retryCancelCompleter = null;
-    }
+    _fetchGeneration++;
+    _cancelRetryTimer();
     if (_currentCancelToken != null && !_currentCancelToken!.isCancelled) {
       ZenLogger.logDebug('Cancelling pending request for $queryKey');
       _currentCancelToken!.cancel('Query disposed or new fetch started');
@@ -656,7 +694,7 @@ class ZenQuery<T> extends ZenController {
 
     // Auto-refetch if query is active (enabled and not already loading)
     if (enabled.value && !isLoading.value && !_isDisposed) {
-      fetch();
+      fetch().then((_) {}, onError: (_) {});
     }
   }
 
@@ -670,6 +708,7 @@ class ZenQuery<T> extends ZenController {
     _isLoadingNotifier?.value = false;
     fetchStatus.value = ZenQueryFetchStatus.idle;
     _lastFetchTime = initialData != null ? DateTime.now() : null;
+    _fetchCount = 0;
 
     _cancelPendingRequest();
     update();
@@ -717,14 +756,14 @@ class ZenQuery<T> extends ZenController {
   }
 
   Future<void> _initData() async {
-    // 1. Check memory cache (sync)
+    // 1. Check memory cache (sync) and fall through to Step 3 for SWR refetch check
     if (_registerInCache && data.value == null) {
-      final cachedData = ZenQueryCache.instance.getCachedData<T>(queryKey);
+      final cachedData = ZenQueryCache.instance.getCachedData<T>(cacheKey);
       if (cachedData != null) {
         data.value = cachedData;
         status.value = ZenQueryStatus.success;
         isPlaceholderData.value = false;
-        return; // Done
+        _lastFetchTime = ZenQueryCache.instance.getTimestamp(cacheKey);
       }
     }
 
@@ -742,7 +781,7 @@ class ZenQuery<T> extends ZenController {
     if (config.persist && data.value == null) {
       try {
         final hydratedData = await ZenQueryCache.instance.hydrate<T>(
-          queryKey,
+          cacheKey,
           config,
         );
 
@@ -750,7 +789,7 @@ class ZenQuery<T> extends ZenController {
           data.value = ZenUtils.shareStructure(data.value, hydratedData);
           status.value = ZenQueryStatus.success;
           isPlaceholderData.value = false;
-          _lastFetchTime = ZenQueryCache.instance.getTimestamp(queryKey);
+          _lastFetchTime = ZenQueryCache.instance.getTimestamp(cacheKey);
           // If we found hydrated data, we might still want to fetch if stale,
           // but we shouldn't overwrite it with placeholder data.
         }
@@ -794,16 +833,12 @@ class ZenQuery<T> extends ZenController {
 
     // Unregister based on how it was registered
     if (_registerInCache) {
-      if (scope != null) {
-        final scopedKey = '${scope!.id}:$queryKey';
-        ZenQueryCache.instance.unregister(scopedKey);
-      } else {
-        ZenQueryCache.instance.unregister(queryKey);
-      }
+      ZenQueryCache.instance.unregister(cacheKey);
     }
 
     // Dispose notifiers
     status.dispose();
+    fetchStatus.dispose();
     data.dispose();
     error.dispose();
     enabled.dispose();
@@ -836,7 +871,14 @@ class _SelectedZenQuery<T, R> extends ZenQuery<R> {
             return selector(parentData);
           },
           // coverage:ignore-end
-          config: source.config,
+          config: ZenQueryConfig<R>(
+            staleTime: source.config.staleTime,
+            cacheTime: source.config.cacheTime,
+            refetchOnMount: RefetchBehavior.never,
+            refetchOnFocus: RefetchBehavior.never,
+            refetchOnReconnect: RefetchBehavior.never,
+            persist: false,
+          ),
           scope: source.scope,
           autoDispose: source.autoDispose,
           registerInCache: false,
@@ -846,11 +888,13 @@ class _SelectedZenQuery<T, R> extends ZenQuery<R> {
   }
 
   void _bindToSource() {
-    void update(_) => _computeState();
+    void syncState(_) => _computeState();
 
-    _workers.add(ZenWorkers.ever(source.status, update));
-    _workers.add(ZenWorkers.ever(source.data, update));
-    _workers.add(ZenWorkers.ever(source.error, update));
+    _workers.add(ZenWorkers.ever(source.status, syncState));
+    _workers.add(ZenWorkers.ever(source.fetchStatus, syncState));
+    _workers.add(ZenWorkers.ever(source.isPlaceholderData, syncState));
+    _workers.add(ZenWorkers.ever(source.data, syncState));
+    _workers.add(ZenWorkers.ever(source.error, syncState));
 
     // Sync enabled state
     _workers.add(ZenWorkers.ever(source.enabled, (e) {
@@ -862,11 +906,21 @@ class _SelectedZenQuery<T, R> extends ZenQuery<R> {
   }
 
   void _computeState() {
+    if (isDisposed) return;
+
+    if (fetchStatus.value != source.fetchStatus.value) {
+      fetchStatus.value = source.fetchStatus.value;
+    }
+    if (isPlaceholderData.value != source.isPlaceholderData.value) {
+      isPlaceholderData.value = source.isPlaceholderData.value;
+    }
+
     // 1. Propagate Loading (via status)
     if (source.status.value == ZenQueryStatus.loading) {
       if (status.value != ZenQueryStatus.loading) {
         status.value = ZenQueryStatus.loading;
       }
+      update();
       return;
     }
 
@@ -874,6 +928,7 @@ class _SelectedZenQuery<T, R> extends ZenQuery<R> {
     if (source.status.value == ZenQueryStatus.error) {
       status.value = ZenQueryStatus.error;
       error.value = source.error.value;
+      update();
       return;
     }
 
@@ -905,6 +960,7 @@ class _SelectedZenQuery<T, R> extends ZenQuery<R> {
         status.value = source.status.value;
       }
     }
+    update();
   }
 
   @override

@@ -1,5 +1,6 @@
 // test/memory_leak_detection_test.dart
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -271,13 +272,13 @@ class _SafeZenTestViewState extends State<SafeZenTestView> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(
+    return TestApp(
+      home: TestScaffold(
         body: Column(
           children: [
             // Use static text instead of reactive Obx
             Text('Counter: $_counterValue'),
-            ElevatedButton(
+            TestButton(
               onPressed: _disposed
                   ? null
                   : () {
@@ -670,8 +671,8 @@ void main() {
 
       // Create simple test widget without reactive Obx
       Widget buildTestWidget() {
-        return MaterialApp(
-          home: Scaffold(
+        return TestApp(
+          home: TestScaffold(
             body: Builder(
               builder: (context) {
                 final ctrl = Zen.findOrNull<TestController>(tag: 'widget-test');
@@ -681,7 +682,7 @@ void main() {
                 return Column(
                   children: [
                     Text('Counter: ${ctrl.counter.value}'),
-                    ElevatedButton(
+                    TestButton(
                       onPressed: ctrl.increment,
                       child: const Text('Increment'),
                     ),
@@ -697,7 +698,7 @@ void main() {
       await tester.pumpWidget(buildTestWidget());
 
       // Interact with widget
-      await tester.tap(find.byType(ElevatedButton));
+      await tester.tap(find.byType(TestButton));
       await tester.pump();
 
       expect(controller.counter.value, equals(1));
@@ -777,8 +778,8 @@ void main() {
 
       // Create widget that uses multiple controllers
       Widget buildMultiControllerWidget() {
-        return MaterialApp(
-          home: Scaffold(
+        return TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 for (int i = 0; i < 3; i++)
@@ -790,7 +791,7 @@ void main() {
                       return Text('Controller $i: ${ctrl.counter.value}');
                     },
                   ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     for (final controller in controllers) {
                       controller.increment();
@@ -808,7 +809,7 @@ void main() {
       await tester.pumpWidget(buildMultiControllerWidget());
 
       // Interact
-      await tester.tap(find.byType(ElevatedButton));
+      await tester.tap(find.byType(TestButton));
       await tester.pump();
 
       // Verify all controllers were incremented

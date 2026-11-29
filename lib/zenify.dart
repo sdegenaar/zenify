@@ -31,6 +31,7 @@ export 'widgets/builders/zen_query_when.dart';
 export 'widgets/builders/zen_infinite_query_when.dart';
 export 'widgets/builders/zen_mutation_when.dart';
 export 'widgets/components/zen_route.dart';
+export 'widgets/components/zen_loading_indicator.dart';
 export 'widgets/scope/zen_provider.dart' hide ZenScopeProvider;
 export 'widgets/scope/zen_consumer.dart';
 export 'widgets/components/zen_view.dart';

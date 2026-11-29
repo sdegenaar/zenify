@@ -31,12 +31,31 @@ class ZenMutationQueue {
   /// Get a list of pending mutation jobs (for debugging/devtools)
   List<ZenMutationJob> get pendingJobs => _queue.toList();
 
-  /// Initialize the queue and restore from storage if available
+  /// Initialize the queue and restore from storage if available.
+  ///
+  /// If restored jobs exist, handlers are already registered, and the app is
+  /// currently online, replay begins automatically.
   Future<void> init(ZenStorage? storage) async {
     _storage = storage;
     if (_storage != null) {
       await _restore();
+      if (_queue.isNotEmpty &&
+          _registry.isNotEmpty &&
+          ZenQueryCache.instance.isOnline) {
+        unawaited(process());
+      }
     }
+  }
+
+  /// Clear all queued jobs, handlers, storage reference, and network listener.
+  /// Called automatically by `Zen.reset()`.
+  void reset() {
+    _networkSubscription?.cancel();
+    _networkSubscription = null;
+    _queue.clear();
+    _registry.clear();
+    _storage = null;
+    _isProcessing = false;
   }
 
   /// Set the network stream to listen for connectivity changes.

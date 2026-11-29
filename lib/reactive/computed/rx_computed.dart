@@ -8,6 +8,7 @@ import '../core/rx_error_handling.dart';
 class RxComputed<T> extends ValueNotifier<T> {
   final T Function() _computation;
   final Set<ValueNotifier> _dependencies = {};
+  final List<VoidCallback> _disposers = [];
   bool _disposed = false;
   bool _computing = false;
   RxException? _lastError; // ← Add error tracking
@@ -151,10 +152,21 @@ class RxComputed<T> extends ValueNotifier<T> {
     _onDependencyChanged();
   }
 
+  /// Register a callback invoked when this computed value is disposed.
+  void addDisposer(VoidCallback disposer) {
+    if (_disposed) return;
+    _disposers.add(disposer);
+  }
+
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+
+    for (final disposer in _disposers) {
+      disposer();
+    }
+    _disposers.clear();
 
     for (final dep in _dependencies) {
       dep.removeListener(_onDependencyChanged);
@@ -166,7 +178,7 @@ class RxComputed<T> extends ValueNotifier<T> {
 
   @override
   String toString() =>
-      'RxComputed<$T>($value, deps: ${_dependencies.length}, disposed: $_disposed, hasError: $hasError)';
+      'RxComputed<$T>(${super.value}, deps: ${_dependencies.length}, disposed: $_disposed, hasError: $hasError)';
 }
 
 // Rest of the file remains the same...

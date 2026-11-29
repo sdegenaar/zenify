@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -24,8 +25,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: query.when(
               data: (d) => Text(d),
               loading: () => const Text('loading'),
@@ -49,8 +50,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: query.when(
               data: (d) => Text(d),
               loading: () => const Text('loading'),
@@ -72,8 +73,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: query.when(
               data: (d) => Text(d),
               loading: () => const Text('loading'),
@@ -95,8 +96,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: query.when(
               data: (d) => Text(d),
             ),
@@ -117,8 +118,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: query.when(
               data: (d) => Text(d),
               idle: () => const Text('idle'),
@@ -145,8 +146,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: query.when(
               data: (d) => Text(d),
               error: (e, retry) {

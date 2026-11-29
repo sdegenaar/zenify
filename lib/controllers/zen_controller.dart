@@ -210,7 +210,17 @@ abstract class ZenController {
 
     if (ZenConfig.enablePerformanceMetrics) {
       ZenMetrics.incrementCounter('controller.initialized');
+      ZenMetrics.recordControllerCreation(runtimeType);
     }
+  }
+
+  /// Walk saved parent links to find the nearest still-active ancestor controller.
+  ZenController? _nextActiveParent() {
+    var candidate = _savedParent;
+    while (candidate != null && candidate.isDisposed) {
+      candidate = candidate._savedParent;
+    }
+    return candidate;
   }
 
   @mustCallSuper
@@ -218,12 +228,11 @@ abstract class ZenController {
     if (_ready) return;
     _ready = true;
 
-    // Restore the previous parent controller after initialization completes
-    // This properly handles nested controller initialization
+    // Restore the nearest active previous parent controller after initialization completes
     if (currentParentController == this) {
-      currentParentController = _savedParent;
-      _savedParent = null; // Clear saved reference
+      currentParentController = _nextActiveParent();
     }
+    _savedParent = null;
 
     ZenLogger.logInfo('Controller $runtimeType ready');
 
@@ -654,11 +663,11 @@ abstract class ZenController {
           'Error in onDispose for controller $runtimeType', e, stack);
     }
 
-    // Clear currentParentController if it's pointing to this controller
-    // This prevents disposed controllers from being used as parents
+    // Restore nearest active previous parent controller if currentParentController points to this
     if (currentParentController == this) {
-      currentParentController = null;
+      currentParentController = _nextActiveParent();
     }
+    _savedParent = null;
 
     // Mark as disposed early to prevent new operations
     _disposed = true;
@@ -686,6 +695,7 @@ abstract class ZenController {
 
     if (ZenConfig.enablePerformanceMetrics) {
       ZenMetrics.incrementCounter('controller.disposed');
+      ZenMetrics.recordControllerDisposal(runtimeType);
     }
   }
 

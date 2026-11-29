@@ -95,6 +95,7 @@ app.*.symbols
 # Internal planning docs (not checked in)
 .internal/
 .agentdocs/
+.claude/
 CLAUDE.md
 
 # Flutter IDE metadata

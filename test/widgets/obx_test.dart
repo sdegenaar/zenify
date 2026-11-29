@@ -1,5 +1,6 @@
 // test/widgets/obx_test.dart
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -48,8 +49,8 @@ void main() {
 
       // Build widgets with ZenObserver
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(() => Text('Counter: ${controller.counter.value}')),
@@ -57,19 +58,19 @@ void main() {
                 ZenObserver(() => Text('Active: ${controller.isActive.value}')),
                 ZenObserver(
                     () => Text('Items: ${controller.items.value.length}')),
-                ElevatedButton(
+                TestButton(
                   onPressed: controller.incrementCounter,
                   child: const Text('Increment'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () => controller.updateName('Doe'),
                   child: const Text('Update Name'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: controller.toggleActive,
                   child: const Text('Toggle Active'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () => controller.addItem('Item 1'),
                   child: const Text('Add Item'),
                 ),
@@ -128,8 +129,8 @@ void main() {
 
       // Build widgets with ZenObserver that track rebuilds
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(() {
@@ -142,11 +143,11 @@ void main() {
                   return Text(
                       'Name: ${controller.name.value} (Rebuilds: $nameRebuildCount)');
                 }),
-                ElevatedButton(
+                TestButton(
                   onPressed: controller.incrementCounter,
                   child: const Text('Increment Counter'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () => controller.updateName('Doe'),
                   child: const Text('Update Name'),
                 ),
@@ -185,15 +186,15 @@ void main() {
 
       // Build widget with complex expression
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 // Complex expression combining multiple observables
                 ZenObserver(() => Text(
                       'Status: ${controller.isActive.value ? "Active" : "Inactive"} user ${controller.name.value} has ${controller.counter.value} points',
                     )),
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     controller.incrementCounter();
                     controller.toggleActive();
@@ -228,14 +229,14 @@ void main() {
 
       // Build widget with conditional rendering
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(() => controller.isActive.value
                     ? Text('Welcome ${controller.name.value}')
                     : const Text('Please activate your account')),
-                ElevatedButton(
+                TestButton(
                   onPressed: controller.toggleActive,
                   child: const Text('Toggle Active'),
                 ),
@@ -270,8 +271,8 @@ void main() {
 
       // Build widget with nested ZenObserver
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(() {
@@ -286,11 +287,11 @@ void main() {
                     ],
                   );
                 }),
-                ElevatedButton(
+                TestButton(
                   onPressed: controller.incrementCounter,
                   child: const Text('Increment Counter'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () => controller.updateName('Doe'),
                   child: const Text('Update Name'),
                 ),
@@ -327,18 +328,18 @@ void main() {
 
       // Build widget for list manipulation
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(
                     () => Text('Items: ${controller.items.value.join(", ")}')),
-                ElevatedButton(
+                TestButton(
                   onPressed: () => controller
                       .addItem('Item ${controller.items.value.length + 1}'),
                   child: const Text('Add Item'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     if (controller.items.value.isNotEmpty) {
                       controller.items.value.removeLast();
@@ -386,17 +387,17 @@ void main() {
 
       // Build widget using ZenObserver
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(() => Text('Counter: ${controller.counter.value}')),
-                ElevatedButton(
+                TestButton(
                   // Use operator syntax directly
                   onPressed: () => controller.counter.value += 1,
                   child: const Text('Increment +1'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () => controller.counter.value *= 2,
                   child: const Text('Double'),
                 ),
@@ -432,12 +433,12 @@ void main() {
 
       // Build widget using toggle method
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(() => Text('Active: ${controller.isActive.value}')),
-                ElevatedButton(
+                TestButton(
                   onPressed: () => controller.isActive.toggle(),
                   child: const Text('Toggle'),
                 ),
@@ -469,11 +470,11 @@ void main() {
 
       // Add ZenObserver widget
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: Column(
             children: [
               ZenObserver(() => Text('Counter: ${controller.counter.value}')),
-              ElevatedButton(
+              TestButton(
                 onPressed: () {
                   controller.dispose();
                   Zen.delete<ReactiveController>();
@@ -507,12 +508,12 @@ void main() {
 
       // Build widget using ZenObserver
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(() => Text('Counter: ${controller.counter.value}')),
-                ElevatedButton(
+                TestButton(
                   onPressed: controller.incrementCounter,
                   child: const Text('Increment'),
                 ),
@@ -541,19 +542,19 @@ void main() {
 
       // Build widgets with ZenObserver
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(
                     () => Text('C1 Counter: ${controller1.counter.value}')),
                 ZenObserver(
                     () => Text('C2 Counter: ${controller2.counter.value}')),
-                ElevatedButton(
+                TestButton(
                   onPressed: controller1.incrementCounter,
                   child: const Text('Increment C1'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: controller2.incrementCounter,
                   child: const Text('Increment C2'),
                 ),
@@ -593,13 +594,13 @@ void main() {
       Zen.put(controller);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
+        TestApp(
+          home: TestScaffold(
             body: Column(
               children: [
                 ZenObserver(() => Text('Count: ${controller.counter.value}')),
                 ZenObserver(() => Text('Name: ${controller.name.value}')),
-                ElevatedButton(
+                TestButton(
                   onPressed: controller.incrementCounter,
                   child: const Text('Increment'),
                 ),

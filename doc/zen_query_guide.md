@@ -1229,8 +1229,6 @@ class FeatureModule extends ZenModule {
     );
     // ✅ Automatically disposed when scope disposes!
   }
-    // ✅ Automatically disposed when scope disposes!
-  }
 }
 ```
 

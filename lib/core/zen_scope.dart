@@ -1,8 +1,17 @@
 // lib/core/zen_scope.dart
 import 'package:flutter/foundation.dart';
 import '../controllers/zen_controller.dart';
+import '../controllers/zen_service.dart';
 import 'zen_exception.dart';
 import 'zen_logger.dart';
+
+/// Internal record pairing a lazy factory function with its permanence tracking key.
+class _FactoryEntry {
+  final Function factory;
+  final dynamic trackingKey;
+
+  const _FactoryEntry(this.factory, this.trackingKey);
+}
 
 /// Hierarchical dependency injection scope
 ///
@@ -14,7 +23,6 @@ import 'zen_logger.dart';
 /// - Child scope tracking
 ///
 /// Architecture:
-/// - No global state - scopes are independent objects
 /// - Parent-child relationships managed via object references
 /// - Widget tree integration handled by ZenProvider
 /// - Automatic disposal when owner widget is disposed
@@ -28,6 +36,23 @@ import 'zen_logger.dart';
 /// final service = childScope.find<MyService>(); // Found in child
 /// ```
 class ZenScope {
+  // Monotonic counter for guaranteed-unique scope IDs even within the same millisecond
+  static int _idCounter = 0;
+
+  // Lightweight disposal-managed registry of all live scopes (including standalone
+  // ZenProvider scopes) so lifecycle forwarding and DevTools can observe them
+  // without altering DI parent-lookup semantics.
+  static final Set<ZenScope> _activeScopes = {};
+
+  /// All currently active (non-disposed) scopes across the application.
+  static List<ZenScope> get activeScopes =>
+      List.unmodifiable(_activeScopes.where((s) => !s.isDisposed));
+
+  /// Clears tracked active scopes (used internally by `Zen.reset`).
+  static void clearActiveScopes() {
+    _activeScopes.clear();
+  }
+
   // Parent scope for hierarchical lookup
   final ZenScope? parent;
 
@@ -42,13 +67,10 @@ class ZenScope {
 
   // Dependency maps for this scope
   final Map<Type, dynamic> _typeBindings = {};
-  final Map<String, dynamic> _taggedBindings = {};
-
-  // Track which tag belongs to which type for faster lookups
-  final Map<Type, Set<String>> _typeToTags = {};
+  final Map<Type, Map<String, dynamic>> _taggedBindings = {};
 
   // Store factory functions for lazy initialization
-  final Map<String, Function> _factories = {};
+  final Map<String, _FactoryEntry> _factories = {};
 
   // Track child scopes
   final List<ZenScope> _childScopes = [];
@@ -65,12 +87,14 @@ class ZenScope {
     this.parent,
     this.name,
     String? id,
-  }) : id = id ??
-            '${name ?? 'scope'}-${DateTime.now().millisecondsSinceEpoch}' {
+  }) : id = id ?? '${name ?? 'scope'}-${++_idCounter}' {
     // Add to parent's child scopes
     parent?._childScopes.add(this);
 
-    ZenLogger.logDebug('Created scope: $name (id: $id)');
+    // Track in live-scope registry for lifecycle & DevTools visibility
+    _activeScopes.add(this);
+
+    ZenLogger.logDebug('Created scope: $name (id: ${this.id})');
   }
 
   /// Check if scope is disposed
@@ -83,8 +107,11 @@ class ZenScope {
   // MAIN REGISTRATION METHODS
   //
 
-  /// Register a dependency in this scope
-  T put<T>(T instance, {String? tag, bool isPermanent = false}) {
+  /// Register a dependency in this scope.
+  ///
+  /// [ZenService] instances default to `isPermanent = true`.
+  /// All other types default to `isPermanent = false`.
+  T put<T>(T instance, {String? tag, bool? isPermanent}) {
     if (_disposed) {
       throw ZenDisposedScopeException(
         scopeName: name ?? 'UnnamedScope',
@@ -97,28 +124,26 @@ class ZenScope {
       _initializeController(instance);
     }
 
-    // Smart default: isPermanent is passed through from Zen.put which sets it
-    // based on whether the instance is a ZenService.
-    final permanent = isPermanent;
+    // Smart default: ZenService instances default to permanent=true
+    final permanent = isPermanent ?? (instance is ZenService);
 
     if (tag != null) {
-      // Check if we're replacing a dependency
-      final oldInstance = _taggedBindings[tag];
+      final tagMap = _taggedBindings.putIfAbsent(T, () => <String, dynamic>{});
+
+      // Check if we're replacing a dependency for this exact (T, tag) pair
+      final oldInstance = tagMap[tag];
       if (oldInstance != null) {
-        ZenLogger.logWarning('Replacing existing dependency with tag: $tag');
-        // Dispose old controller if it's a ZenController
+        ZenLogger.logWarning(
+            'Replacing existing dependency of type $T with tag: $tag');
         if (oldInstance is ZenController && !oldInstance.isDisposed) {
           oldInstance.dispose();
         }
       }
 
-      // Store by tag
-      _taggedBindings[tag] = instance;
+      // Store by registered type T and tag
+      tagMap[tag] = instance;
 
-      // Track by type for faster lookups
-      _typeToTags.putIfAbsent(T, () => <String>{}).add(tag);
-
-      // Set initial use count
+      // Set initial use count keyed by registered type T
       final key = _getDependencyKey(T, tag);
       _useCount[key] = permanent ? -1 : 0;
     } else {
@@ -126,7 +151,6 @@ class ZenScope {
       final oldInstance = _typeBindings[T];
       if (oldInstance != null) {
         ZenLogger.logWarning('Replacing existing dependency of type: $T');
-        // Dispose old controller if it's a ZenController
         if (oldInstance is ZenController && !oldInstance.isDisposed) {
           oldInstance.dispose();
         }
@@ -174,8 +198,8 @@ class ZenScope {
     final key = _makeKey<T>(tag);
     final trackingKey = _getDependencyKey(T, tag);
 
-    // Store the factory for later use
-    _factories[key] = factory;
+    // Store the factory alongside its exact tracking key
+    _factories[key] = _FactoryEntry(factory, trackingKey);
 
     // Set the use count based on behavior
     // -1 = permanent singleton
@@ -220,10 +244,18 @@ class ZenScope {
     final key = _makeKey<T>(tag);
 
     if (tag != null) {
-      // Check if this tag exists in this scope
-      final instance = _taggedBindings[tag];
-      if (instance != null && instance is T) {
-        return instance;
+      // Exact (T, tag) lookup first
+      final exact = _taggedBindings[T]?[tag];
+      if (exact != null) {
+        return exact as T;
+      }
+
+      // Fallback: allow subtype lookup (e.g., put<Impl>(x, tag: 'a'), find<Base>(tag: 'a'))
+      for (final tagMap in _taggedBindings.values) {
+        final candidate = tagMap[tag];
+        if (candidate != null && candidate is T) {
+          return candidate;
+        }
       }
 
       // Check for factory
@@ -275,16 +307,37 @@ class ZenScope {
   }
 
   /// Check if a dependency exists (instance or lazy factory) in this scope hierarchy
+  /// without instantiating any lazy factories.
   bool exists<T>({String? tag}) {
     if (_disposed) return false;
-    // Check resolved instances via find
-    if (find<T>(tag: tag) != null) return true;
-    // Also check unresolved lazy factories in this scope only
-    return _factories.containsKey(_makeKey<T>(tag));
+    if (existsInThisScope<T>(tag: tag)) return true;
+    return parent?.exists<T>(tag: tag) ?? false;
   }
 
-  /// Find all instances of a given type in this scope and child scopes
-  List<T> findAllOfType<T>() {
+  /// Check if a dependency exists (instance or lazy factory) in this scope only,
+  /// without triggering lazy factory instantiation.
+  bool existsInThisScope<T>({String? tag}) {
+    if (_disposed) return false;
+
+    final key = _makeKey<T>(tag);
+    if (_factories.containsKey(key)) return true;
+
+    if (tag != null) {
+      if (_taggedBindings[T]?.containsKey(tag) ?? false) return true;
+      for (final tagMap in _taggedBindings.values) {
+        final candidate = tagMap[tag];
+        if (candidate != null && candidate is T) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    return _typeBindings.containsKey(T);
+  }
+
+  /// Find all instances of type [T] registered directly in this scope (non-recursive).
+  List<T> findOwnOfType<T>() {
     if (_disposed) {
       return [];
     }
@@ -292,7 +345,7 @@ class ZenScope {
     final result = <T>[];
     final seen = <dynamic>{};
 
-    // Check type bindings (untagged instances) - explicitly check for type T
+    // Check untagged exact binding first
     final typeInstance = _typeBindings[T];
     if (typeInstance != null &&
         typeInstance is T &&
@@ -301,23 +354,35 @@ class ZenScope {
       seen.add(typeInstance);
     }
 
-    // Also check all type bindings in case there are inheritance relationships
-    for (final entry in _typeBindings.entries) {
-      final instance = entry.value;
+    // Check all type bindings for inheritance relationships
+    for (final instance in _typeBindings.values) {
       if (instance is T && !seen.contains(instance)) {
         result.add(instance);
         seen.add(instance);
       }
     }
 
-    // Check ALL tagged bindings for instances that are assignable to T
-    for (final entry in _taggedBindings.entries) {
-      final instance = entry.value;
-      if (instance is T && !seen.contains(instance)) {
-        result.add(instance);
-        seen.add(instance);
+    // Check all tagged bindings for instances assignable to T
+    for (final tagMap in _taggedBindings.values) {
+      for (final instance in tagMap.values) {
+        if (instance is T && !seen.contains(instance)) {
+          result.add(instance);
+          seen.add(instance);
+        }
       }
     }
+
+    return result;
+  }
+
+  /// Find all instances of a given type in this scope and child scopes
+  List<T> findAllOfType<T>() {
+    if (_disposed) {
+      return [];
+    }
+
+    final result = findOwnOfType<T>();
+    final seen = Set<dynamic>.from(result);
 
     // Also check child scopes
     for (final child in _childScopes) {
@@ -346,17 +411,12 @@ class ZenScope {
     final key = _getDependencyKey(T, tag);
     final factoryKey = _makeKey<T>(tag);
 
-    // Check if permanent
-    if (_useCount.containsKey(key)) {
-      final permanent = _useCount[key] == -1;
-      if (permanent && !force) {
-        ZenLogger.logWarning(
-            'Attempted to delete permanent dependency of type $T${tag != null ? ' with tag $tag' : ''}. Use force=true to override.');
-        return false;
-      }
+    // Check if permanent for exact (T, tag)
+    if (_useCount.containsKey(key) && _useCount[key] == -1 && !force) {
+      ZenLogger.logWarning(
+          'Attempted to delete permanent dependency of type $T${tag != null ? ' with tag $tag' : ''}. Use force=true to override.');
+      return false;
     }
-
-    dynamic instanceToDelete;
 
     // Check if we have a factory registered
     if (_factories.containsKey(factoryKey)) {
@@ -365,19 +425,40 @@ class ZenScope {
       return true;
     }
 
+    dynamic instanceToDelete;
+    dynamic trackingKeyToRemove = key;
+
     if (tag != null) {
-      instanceToDelete = _taggedBindings[tag];
-      if (instanceToDelete == null) {
-        return false;
-      }
-
-      // Remove from tag map
-      _taggedBindings.remove(tag);
-
-      // Update type-to-tags tracking using the GENERIC type T, not runtimeType
-      _typeToTags[T]?.remove(tag);
-      if (_typeToTags[T]?.isEmpty ?? false) {
-        _typeToTags.remove(T);
+      final exactMap = _taggedBindings[T];
+      if (exactMap != null && exactMap.containsKey(tag)) {
+        instanceToDelete = exactMap.remove(tag);
+        if (exactMap.isEmpty) {
+          _taggedBindings.remove(T);
+        }
+      } else {
+        // Fallback: match subtype registered under a concrete type with this tag
+        Type? matchedType;
+        for (final entry in _taggedBindings.entries) {
+          final candidate = entry.value[tag];
+          if (candidate != null && candidate is T) {
+            matchedType = entry.key;
+            instanceToDelete = candidate;
+            break;
+          }
+        }
+        if (matchedType == null) {
+          return false;
+        }
+        trackingKeyToRemove = _getDependencyKey(matchedType, tag);
+        if (_useCount[trackingKeyToRemove] == -1 && !force) {
+          ZenLogger.logWarning(
+              'Attempted to delete permanent dependency of type $matchedType with tag $tag. Use force=true to override.');
+          return false;
+        }
+        _taggedBindings[matchedType]?.remove(tag);
+        if (_taggedBindings[matchedType]?.isEmpty ?? false) {
+          _taggedBindings.remove(matchedType);
+        }
       }
     } else {
       instanceToDelete = _typeBindings[T];
@@ -390,7 +471,7 @@ class ZenScope {
     }
 
     // Remove from use count tracking
-    _useCount.remove(key);
+    _useCount.remove(trackingKeyToRemove);
 
     if (instanceToDelete is ZenController && !instanceToDelete.isDisposed) {
       instanceToDelete.dispose();
@@ -408,38 +489,35 @@ class ZenScope {
       return false;
     }
 
-    final instance = _taggedBindings[tag];
-    if (instance == null) {
-      return false;
+    final registeredTypes = List<Type>.from(_taggedBindings.keys);
+    bool deletedAny = false;
+
+    for (final registeredType in registeredTypes) {
+      final tagMap = _taggedBindings[registeredType];
+      if (tagMap == null || !tagMap.containsKey(tag)) continue;
+
+      final key = _getDependencyKey(registeredType, tag);
+      if (_useCount[key] == -1 && !force) {
+        ZenLogger.logWarning(
+            'Attempted to delete permanent dependency with tag $tag. Use force=true to override.');
+        continue;
+      }
+
+      final instance = tagMap.remove(tag);
+      if (tagMap.isEmpty) {
+        _taggedBindings.remove(registeredType);
+      }
+
+      _useCount.remove(key);
+
+      if (instance is ZenController && !instance.isDisposed) {
+        instance.dispose();
+      }
+
+      deletedAny = true;
     }
 
-    final type = instance.runtimeType;
-    final key = _getDependencyKey(type, tag);
-
-    // Check if permanent
-    if (_useCount.containsKey(key) && _useCount[key] == -1 && !force) {
-      ZenLogger.logWarning(
-          'Attempted to delete permanent dependency with tag $tag. Use force=true to override.');
-      return false;
-    }
-
-    // Remove from tag map
-    _taggedBindings.remove(tag);
-
-    // Update type-to-tags tracking
-    _typeToTags[type]?.remove(tag);
-    if (_typeToTags[type]?.isEmpty ?? false) {
-      _typeToTags.remove(type);
-    }
-
-    // Remove from use count tracking
-    _useCount.remove(key);
-
-    if (instance is ZenController && !instance.isDisposed) {
-      instance.dispose();
-    }
-
-    return true;
+    return deletedAny;
   }
 
   /// Delete a dependency by runtime type only
@@ -484,13 +562,11 @@ class ZenScope {
   /// Child scopes automatically inherit dependencies from their parent
   /// and are automatically disposed when the parent is disposed.
   ZenScope createChild({String? name}) {
-    final childName = name ?? 'Child-${DateTime.now().microsecondsSinceEpoch}';
+    final childName = name ?? 'Child-${++_idCounter}';
 
     // Create child scope with proper parent relationship
     // Parent tracking is automatic via constructor
-    final child = ZenScope(name: childName, parent: this);
-
-    return child;
+    return ZenScope(name: childName, parent: this);
   }
 
   /// Register a function that will be called when this scope is disposed
@@ -532,14 +608,16 @@ class ZenScope {
       }
     }
 
-    for (final dep in _taggedBindings.values) {
-      if (dep is ZenController && !dep.isDisposed) {
-        dep.dispose();
+    for (final tagMap in _taggedBindings.values) {
+      for (final dep in tagMap.values) {
+        if (dep is ZenController && !dep.isDisposed) {
+          dep.dispose();
+        }
       }
     }
 
     // Dispose child scopes
-    final childrenToDispose = List.from(_childScopes);
+    final childrenToDispose = List<ZenScope>.from(_childScopes);
     for (final child in childrenToDispose) {
       child.dispose();
     }
@@ -547,14 +625,14 @@ class ZenScope {
     // Clear all collections
     _typeBindings.clear();
     _taggedBindings.clear();
-    _typeToTags.clear();
     _factories.clear();
     _childScopes.clear();
     _useCount.clear();
     _disposers.clear();
 
-    // Remove this scope from parent's children
+    // Remove this scope from parent's children and live registry
     parent?._childScopes.remove(this);
+    _activeScopes.remove(this);
 
     _disposed = true;
   }
@@ -583,64 +661,60 @@ class ZenScope {
           try {
             instance.dispose();
           } catch (e) {
-            // coverage:ignore-line
-            ZenLogger.logError(// coverage:ignore-line
-                'Error disposing controller during clearAll: $e'); // coverage:ignore-line
-          } // coverage:ignore-line
+            ZenLogger.logError(
+                'Error disposing controller during clearAll: $e');
+          }
         }
       }
     }
 
-    // Clear tagged bindings
-    final taggedInstances = Map<String, dynamic>.from(_taggedBindings);
-    for (final entry in taggedInstances.entries) {
-      final tag = entry.key;
-      final instance = entry.value;
-      final type = instance.runtimeType;
+    // Clear tagged bindings using their registered generic Type
+    final registeredTypes = List<Type>.from(_taggedBindings.keys);
+    for (final registeredType in registeredTypes) {
+      final tagMap = _taggedBindings[registeredType];
+      if (tagMap == null) continue;
 
-      // Check permanence
-      final key = _getDependencyKey(type, tag);
-      final isPermanent = _useCount[key] == -1;
+      final entries = Map<String, dynamic>.from(tagMap);
+      for (final entry in entries.entries) {
+        final tag = entry.key;
+        final instance = entry.value;
 
-      if (!isPermanent || force) {
-        _taggedBindings.remove(tag);
-        _useCount.remove(key);
+        final key = _getDependencyKey(registeredType, tag);
+        final isPermanent = _useCount[key] == -1;
 
-        // Update type-to-tags tracking
-        _typeToTags[type]?.remove(tag);
-        if (_typeToTags[type]?.isEmpty ?? false) {
-          _typeToTags.remove(type);
+        if (!isPermanent || force) {
+          tagMap.remove(tag);
+          _useCount.remove(key);
+
+          if (instance is ZenController && !instance.isDisposed) {
+            try {
+              instance.dispose();
+            } catch (e) {
+              ZenLogger.logError(
+                  'Error disposing controller during clearAll: $e');
+            }
+          }
         }
+      }
 
-        if (instance is ZenController && !instance.isDisposed) {
-          try {
-            instance.dispose();
-          } catch (e) {
-            // coverage:ignore-line
-            ZenLogger.logError(// coverage:ignore-line
-                'Error disposing controller during clearAll: $e'); // coverage:ignore-line
-          } // coverage:ignore-line
-        }
+      if (tagMap.isEmpty) {
+        _taggedBindings.remove(registeredType);
       }
     }
 
-    // Clear factories
+    // Clear factories using each factory's exact tracking key
     if (force) {
+      for (final entry in _factories.values) {
+        _useCount.remove(entry.trackingKey);
+      }
       _factories.clear();
-      // Remove any remaining use count entries for factories
-      _useCount.removeWhere((key, value) => value == -2);
     } else {
-      // Only remove non-permanent factories
       final factoriesToRemove = <String>[];
       for (final entry in _factories.entries) {
-        final factoryKey = entry.key;
-        // Check if this factory is non-permanent
-        final matchingKeys = _useCount.entries.where((e) =>
-            e.value != -1 && // Not permanent
-            e.value != -2); // Not a factory pattern
-
-        if (matchingKeys.isNotEmpty) {
-          factoriesToRemove.add(factoryKey);
+        final isPermanent = _useCount[entry.value.trackingKey] == -1;
+        if (!isPermanent) {
+          factoriesToRemove.add(entry.key);
+          _useCount.remove(entry.value.trackingKey);
         }
       }
 
@@ -664,7 +738,9 @@ class ZenScope {
 
     final dependencies = <dynamic>[];
     dependencies.addAll(_typeBindings.values);
-    dependencies.addAll(_taggedBindings.values);
+    for (final tagMap in _taggedBindings.values) {
+      dependencies.addAll(tagMap.values);
+    }
     return dependencies;
   }
 
@@ -677,7 +753,6 @@ class ZenScope {
     // Clear all dependency tracking maps
     _typeBindings.clear();
     _taggedBindings.clear();
-    _typeToTags.clear();
     _factories.clear();
     _useCount.clear();
 
@@ -693,9 +768,11 @@ class ZenScope {
       return null;
     }
 
-    for (final entry in _taggedBindings.entries) {
-      if (identical(entry.value, instance)) {
-        return entry.key;
+    for (final tagMap in _taggedBindings.values) {
+      for (final entry in tagMap.entries) {
+        if (identical(entry.value, instance)) {
+          return entry.key;
+        }
       }
     }
 
@@ -724,8 +801,10 @@ class ZenScope {
     }
 
     // Check in tagged bindings
-    if (_taggedBindings.containsValue(instance)) {
-      return true;
+    for (final tagMap in _taggedBindings.values) {
+      if (tagMap.containsValue(instance)) {
+        return true;
+      }
     }
 
     // Check in child scopes
@@ -768,7 +847,8 @@ class ZenScope {
 
   /// Create instance from factory
   T _createFromFactory<T>(String key, String? tag) {
-    final factory = _factories[key] as T Function();
+    final entry = _factories[key]!;
+    final factory = entry.factory as T Function();
     final instance = factory();
 
     // Auto-initialize ZenController instances (ZenService extends ZenController)
@@ -777,15 +857,15 @@ class ZenScope {
     }
 
     // Check if this is a singleton factory or always-new factory
-    final trackingKey = _getDependencyKey(T, tag);
+    final trackingKey = entry.trackingKey;
     final isSingleton =
         _useCount[trackingKey] != -2; // -2 = factory (always new)
 
     // For singletons, store the instance and remove the factory
     if (isSingleton) {
       if (tag != null) {
-        _taggedBindings[tag] = instance;
-        _typeToTags.putIfAbsent(T, () => <String>{}).add(tag);
+        _taggedBindings.putIfAbsent(T, () => <String, dynamic>{})[tag] =
+            instance;
       } else {
         _typeBindings[T] = instance;
       }
@@ -802,8 +882,10 @@ class ZenScope {
 
   @override
   String toString() {
+    final taggedCount =
+        _taggedBindings.values.fold<int>(0, (sum, map) => sum + map.length);
     return 'ZenScope{name: $name, id: $id, disposed: $_disposed, '
-        'dependencies: ${_typeBindings.length + _taggedBindings.length}, '
+        'dependencies: ${_typeBindings.length + taggedCount}, '
         'lazy dependencies: ${_factories.length}, '
         'children: ${_childScopes.length}}';
   }

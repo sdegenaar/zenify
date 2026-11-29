@@ -274,9 +274,4 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
     RxTracking.track(this);
     return value.join(separator);
   }
-
-  /// Convenience method to refresh listeners
-  void refresh() {
-    value = value;
-  }
 }

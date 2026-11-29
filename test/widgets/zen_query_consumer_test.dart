@@ -9,7 +9,8 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -19,7 +20,7 @@ import 'package:zenify/zenify.dart';
 
 /// Wraps a widget in the minimal Flutter tree required for widget tests.
 Widget _wrap(Widget child) {
-  return MaterialApp(home: Scaffold(body: child));
+  return TestApp(home: TestScaffold(body: child));
 }
 
 // ---------------------------------------------------------------------------
@@ -128,8 +129,7 @@ void main() {
       await tester.binding.delayed(const Duration(minutes: 6));
     });
 
-    testWidgets(
-        'shows default CircularProgressIndicator when no loading builder',
+    testWidgets('shows default ZenLoadingIndicator when no loading builder',
         (tester) async {
       final completer = Completer<String>();
 
@@ -141,7 +141,7 @@ void main() {
         ),
       ));
 
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(ZenLoadingIndicator), findsOneWidget);
 
       completer.complete('ok');
       await tester.binding.delayed(const Duration(minutes: 6));
@@ -401,7 +401,7 @@ void main() {
                     data: (v) => Text(v),
                     loading: () => const Text('loading'),
                   ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () => setState(() => widgetVisible = false),
                   child: const Text('remove'),
                 ),

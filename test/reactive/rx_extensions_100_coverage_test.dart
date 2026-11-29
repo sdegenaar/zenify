@@ -36,9 +36,9 @@ void main() {
       expect(n.value, 10);
     });
 
-    test('RxList refresh, rxFirst, rxLast, and error paths', () {
+    test('RxList rxFirst, rxLast, and error paths', () {
       final list = <String>['a', 'b', 'c'].obs();
-      RxListExtensions(list).refresh();
+      list.refresh();
 
       final emptyList = <int>[].obs();
       expect(emptyList.rxFirst.value, isNull);
@@ -55,7 +55,7 @@ void main() {
 
     test('RxMap refresh and error paths', () {
       final map = <String, int>{'a': 1}.obs();
-      RxMapExtensions(map).refresh();
+      map.refresh();
 
       map.updateAll((k, v) => v + 1);
       expect(map['a'], 2);
@@ -63,7 +63,7 @@ void main() {
 
     test('RxSet refresh and error paths', () {
       final set = <String>{'a', 'b'}.obs();
-      RxSetExtensions(set).refresh();
+      set.refresh();
     });
 
     test('RxComputed initialization error', () {

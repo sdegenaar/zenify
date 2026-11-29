@@ -1,5 +1,6 @@
 // lib/reactive/rx_value.dart
 import 'package:flutter/foundation.dart';
+import '../utils/rx_timing.dart';
 import 'reactive_base.dart';
 import 'rx_tracking.dart';
 
@@ -55,11 +56,12 @@ class Rx<T> extends ValueNotifier<T> implements ReactiveValue<T> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    RxTimingUtils.unregister(this);
     super.dispose();
   }
 
   @override
-  String toString() => 'Rx<$T>($value, disposed: $_disposed)';
+  String toString() => 'Rx<$T>(${super.value}, disposed: $_disposed)';
 }
 
 // ============================================================================

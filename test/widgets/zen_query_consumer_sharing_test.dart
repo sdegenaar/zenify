@@ -1,11 +1,12 @@
 // test/widgets/zen_query_consumer_sharing_test.dart
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
 Widget _wrap(Widget child) {
-  return MaterialApp(home: Scaffold(body: child));
+  return TestApp(home: TestScaffold(body: child));
 }
 
 void main() {
@@ -81,7 +82,7 @@ void main() {
                   fetcher: (_) => completer.future,
                   data: (user) => Text('Sidebar: $user'),
                 ),
-              ElevatedButton(
+              TestButton(
                 onPressed: () => setState(() => showSidebar = false),
                 child: const Text('toggle'),
               ),
@@ -137,7 +138,7 @@ void main() {
                   data: (user) => Text('B: $user'),
                 ),
               ],
-              ElevatedButton(
+              TestButton(
                 onPressed: () => setState(() => showAll = false),
                 child: const Text('hideAll'),
               ),
@@ -185,7 +186,7 @@ void main() {
                   fetcher: (_) async => 'should-not-run',
                   data: (data) => Text('Consumer: $data'),
                 ),
-              ElevatedButton(
+              TestButton(
                 onPressed: () => setState(() => showConsumer = false),
                 child: const Text('unmount'),
               ),
@@ -236,7 +237,7 @@ void main() {
                 fetcher: (_) async => 'data-key-A',
                 data: (data) => Text('C2: $data'),
               ),
-              ElevatedButton(
+              TestButton(
                 onPressed: () => setState(() => consumer1Key = 'key-B'),
                 child: const Text('switchKey'),
               ),

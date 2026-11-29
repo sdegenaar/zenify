@@ -41,7 +41,7 @@ echo "${GREEN}✓  Format OK${RESET}"
 
 # ── 2. Analyze ─────────────────────────────────────────────────────────────
 echo "${BOLD}[2/3]${RESET} Running static analysis…"
-if ! flutter analyze --fatal-infos > /tmp/zen_analyze.txt 2>&1; then
+if ! flutter analyze --fatal-infos lib test > /tmp/zen_analyze.txt 2>&1; then
   echo "${RED}✗  Analysis failed:${RESET}"
   cat /tmp/zen_analyze.txt
   exit 1

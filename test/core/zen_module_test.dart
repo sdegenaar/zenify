@@ -83,7 +83,8 @@ void main() {
   // registerModules - circular dependency
   // ══════════════════════════════════════════════════════════
   group('ZenModuleRegistry.registerModules — circular dependency', () {
-    test('throws StateError on circular dependency chain', () async {
+    test('throws ZenCircularDependencyException on circular dependency chain',
+        () async {
       // Create a cycle: A → B → A
       final modA = _CircularModule('modA');
       final modB = _CircularModule('modB');
@@ -92,7 +93,7 @@ void main() {
 
       await expectLater(
         ZenModuleRegistry.registerModules([modA, modB], Zen.rootScope),
-        throwsA(isA<StateError>().having(
+        throwsA(isA<ZenCircularDependencyException>().having(
           (e) => e.message,
           'message',
           contains('Circular dependency'),

@@ -594,9 +594,4 @@ extension RxListExtensions<T> on Rx<List<T>> {
       RxLogger.logError(result.errorOrNull!, context: 'List');
     }
   }
-
-  /// Convenience method to refresh listeners
-  void refresh() {
-    value = value;
-  }
 }

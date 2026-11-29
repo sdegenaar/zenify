@@ -65,9 +65,11 @@ class ZenLifecycleManager {
     }
   }
 
-  /// Add a listener for app lifecycle changes
+  /// Add a listener for app lifecycle changes (idempotent)
   void addLifecycleListener(void Function(AppLifecycleState) listener) {
-    _lifecycleListeners.add(listener);
+    if (!_lifecycleListeners.contains(listener)) {
+      _lifecycleListeners.add(listener);
+    }
   }
 
   /// Remove a listener for app lifecycle changes
@@ -75,23 +77,23 @@ class ZenLifecycleManager {
     _lifecycleListeners.remove(listener);
   }
 
-  /// Get all controllers from all scopes
+  /// Get all controllers from all active scopes without duplicates
   List<ZenController> _getAllControllers() {
-    final controllers = <ZenController>[];
+    final controllers = <ZenController>{};
 
-    // Get all scopes - start with root and traverse hierarchy
+    // Get all active scopes (root hierarchy + standalone ZenProvider scopes)
     final allScopes = _getAllScopes();
 
     for (final scope in allScopes) {
       if (!scope.isDisposed) {
-        controllers.addAll(scope.findAllOfType<ZenController>());
+        controllers.addAll(scope.findOwnOfType<ZenController>());
       }
     }
 
-    return controllers;
+    return controllers.toList();
   }
 
-  /// Get all scopes in the system by traversing from root
+  /// Get all active scopes in the system (root hierarchy and standalone scopes)
   List<ZenScope> _getAllScopes() {
     final allScopes = <ZenScope>[];
     final visited = <String>{};
@@ -110,6 +112,11 @@ class ZenLifecycleManager {
 
     // Start from root scope
     traverseScope(Zen.rootScope);
+
+    // Also include standalone scopes (e.g., ZenProvider scopes)
+    for (final scope in ZenScope.activeScopes) {
+      traverseScope(scope);
+    }
 
     return allScopes;
   }

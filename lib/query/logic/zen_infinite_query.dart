@@ -209,7 +209,7 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
     // We use setData to ensure timestamps are updated in the cache
     data.value = allPages;
     // Manually update cache entry since we modified data outside standard fetch()
-    ZenQueryCache.instance.updateCache(queryKey, allPages, DateTime.now());
+    ZenQueryCache.instance.updateCache(cacheKey, allPages, DateTime.now());
   }
 
   void _handleFetchError(Object e, ZenCancelToken token) {

@@ -1,7 +1,8 @@
 // test/integration/module_integration_test.dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 
 // Mock services for testing
 class NetworkService {
@@ -778,7 +779,7 @@ void main() {
       ZenScope? departmentDetailScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenRoute(
             moduleBuilder: () => MockDepartmentsModule(),
             scopeName: 'DepartmentsScope',

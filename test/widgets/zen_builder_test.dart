@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -24,7 +25,7 @@ void main() {
       final controller = TestController();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create(
             create: () => controller,
             child: ZenUpdater<TestController>(
@@ -45,7 +46,7 @@ void main() {
     testWidgets('should handle missing controller gracefully with onError',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenUpdater<TestController>(
             onError: (error) => Text('Error Caught'),
             builder: (context, ctrl) => Text('Value: ${ctrl.value}'),
@@ -62,7 +63,7 @@ void main() {
     testWidgets('should respect nearest scope over outer scope',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create<TestController>(
             create: () => TestController()..value = 10,
             child: ZenProvider.create<TestController>(

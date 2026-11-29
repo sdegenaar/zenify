@@ -1,3 +1,28 @@
+## [2.4.0]
+
+### Highlights & Breaking-Adjacent Changes
+- **Zero `material.dart` Dependency (Flutter 3.50+ Ready):** Removed all `package:flutter/material.dart` imports from `lib/` and `test/`. Default loading/error fallbacks in `ZenRoute`, `ZenQueryBuilder`, and `ZenStreamQueryBuilder` now use pure `widgets.dart` (`ZenLoadingIndicator` with a brightness-adaptive route surface). *Upgrade note:* widget tests asserting `find.byType(CircularProgressIndicator)` on default fallbacks should switch to `find.byType(ZenLoadingIndicator)`.
+- **Consistent `ZenService` Permanence:** `scope.put(service)` now defaults `isPermanent = true` for `ZenService` instances (matching `Zen.put()`).
+- **Typed Circular Module Exceptions:** Circular `ZenModule.dependencies` now throw `ZenCircularDependencyException` (with the full cycle chain) instead of `StateError`.
+
+### Added
+- **`ZenLoadingIndicator`:** Material-free, `RepaintBoundary`-isolated loading spinner exported from `zenify.dart`.
+- **DevTools & Query Metadata:** Exposed `ZenQuery.lastFetchTime`, `fetchCount`, and `cacheKey`, plus optional `tag`/`tags` on `ZenScope.putQuery()` / `putCachedQuery()` and `ZenQueryConsumer`.
+- **Transitive Module Resolution:** `ZenProvider` and `ZenRoute` now both resolve multi-level `module.dependencies` in topological order and run `onDispose` in reverse order.
+- **Reactivity & Reset Helpers:** Added `RxBool.isTrue` / `isFalse`, `ZenQueryCache.reset()` / `hasCachedData()` / `clearCacheEntry()`, and `ZenMutationQueue.reset()` (all wired into `Zen.reset()`).
+
+### Fixed
+- **DevTools Service Extensions (`ext.zenify.*`):** Fixed `NoSuchMethodError` in `ext.zenify.getQueries` (which caused `zenify_devtools_extension` to fall back to mock data), aligned all 15 endpoints with `zenify_devtools_extension` `v2.0.0`, added error-safe JSON responses, and enabled DevTools actions on scoped queries.
+- **DI, Scopes & Lifecycle:** Prevented scope ID collisions, eliminated duplicate `onPause`/`onResume` callbacks on nested controllers, made `ZenScope.exists<T>()` side-effect-free, fixed cross-type tag collisions and permanent-factory cleanup, and tracked standalone `ZenProvider` scopes in lifecycle & DevTools.
+- **Reactive Core & Effects:** Upgraded `RxTracking` to a nested tracking stack, prevented `toString()` from registering spurious dependencies, auto-cleaned `RxTimingUtils` timers and `ZenEffectWatch` watchers on disposal, and hardened `RxFuture` / `switchMap` / `whereNotNull` / `tryRemoveKey`.
+- **`ZenQuery`, `ZenMutation` & Offline Queue:** Replaced retry delays with real cancellable timers (`cancel`/`reset`/`dispose` abort backoff immediately), fixed stale-while-revalidate on remount, scoped `cacheKey` consistency, cache hydration timestamps, `clearScope()` eviction, optimistic rollback when cache was previously empty, `ZenMutation<void, T>.when()`, and startup offline queue replay.
+- **Widgets:** Hardened `ZenObserver`, `ZenRoute`, `ZenProvider`, `ZenUpdater`, `ZenQueryConsumer` (`keepPreviousData`), and `ZenStreamQueryBuilder` against disposal races and stale listener leaks.
+
+### Documentation
+- Synced `README.md`, `SKILL.md`, and `doc/*.md` with `v2.4.0` APIs and fixed all broken doc links.
+
+---
+
 ## [2.3.1]
 
 ### Added

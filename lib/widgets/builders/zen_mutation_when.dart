@@ -46,8 +46,12 @@ extension ZenMutationWhenExtension<TData, TVariables>
           case ZenMutationStatus.loading:
             return loading?.call() ?? idle();
           case ZenMutationStatus.success:
+            if (success == null) return idle();
             final result = data.value;
-            return result != null ? (success?.call(result) ?? idle()) : idle();
+            if (result != null || null is TData) {
+              return success(result as TData);
+            }
+            return idle();
           case ZenMutationStatus.error:
             final err = this.error.value;
             return err != null ? (error?.call(err) ?? idle()) : idle();

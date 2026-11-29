@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -34,12 +35,12 @@ class TestZenView extends ZenView<CounterController> {
 
   @override
   Widget build(BuildContext context, CounterController controller) {
-    return Scaffold(
+    return TestScaffold(
       body: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text('Count: ${controller.count}'),
-          ElevatedButton(
+          TestButton(
             onPressed: controller.increment,
             child: const Text('Increment'),
           ),
@@ -60,7 +61,7 @@ class TestReactiveZenView extends ZenView<CounterController> {
 
   @override
   Widget build(BuildContext context, CounterController controller) {
-    return Scaffold(
+    return TestScaffold(
       body: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -68,7 +69,7 @@ class TestReactiveZenView extends ZenView<CounterController> {
             builder: (context, controller) =>
                 Text('Count: ${controller.count}'),
           ),
-          ElevatedButton(
+          TestButton(
             onPressed: controller.increment,
             child: const Text('Increment'),
           ),
@@ -86,11 +87,11 @@ class TaggedTestView extends ZenView<CounterController> {
 
   @override
   Widget build(BuildContext context, CounterController controller) {
-    return Scaffold(
+    return TestScaffold(
       body: Column(
         children: [
           Text('Count: ${controller.count}'),
-          ElevatedButton(
+          TestButton(
             onPressed: controller.increment,
             child: const Text('Increment'),
           ),
@@ -105,11 +106,11 @@ class ScopedView extends ZenView<CounterController> {
 
   @override
   Widget build(BuildContext context, CounterController controller) {
-    return Scaffold(
+    return TestScaffold(
       body: Column(
         children: [
           Text('Count: ${controller.count}'),
-          ElevatedButton(
+          TestButton(
             onPressed: controller.increment,
             child: const Text('Increment'),
           ),
@@ -133,7 +134,7 @@ void main() {
     testWidgets('should get controller from local DI', (tester) async {
       final controller = CounterController();
 
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(TestApp(
         home: ZenProvider.create(
           create: () => controller,
           child: const TestZenView(),
@@ -148,7 +149,7 @@ void main() {
         (tester) async {
       final controller = CounterController();
 
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(TestApp(
         home: ZenProvider.create(
           create: () => controller,
           child: const TestZenView(),
@@ -169,7 +170,7 @@ void main() {
         (tester) async {
       final controller = CounterController();
 
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(TestApp(
         home: ZenProvider.create(
           create: () => controller,
           child: const TestReactiveZenView(),
@@ -187,7 +188,7 @@ void main() {
     testWidgets('should find scoped controller via ZenProvider.create',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create<CounterController>(
             create: () => CounterController(),
             child: const TestZenView(),
@@ -205,7 +206,7 @@ void main() {
       scope.put<CounterController>(CounterController(), tag: 'custom_tag');
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             scope: scope,
             child: const TaggedTestView(),
@@ -225,7 +226,7 @@ void main() {
 
       // V2: wrap the view in ZenProvider — do NOT pass scope directly to ZenView
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             scope: customScope,
             child: const ScopedView(),
@@ -242,7 +243,7 @@ void main() {
         exceptionCaught = true;
       };
 
-      await tester.pumpWidget(const MaterialApp(home: TestZenView()));
+      await tester.pumpWidget(const TestApp(home: TestZenView()));
 
       expect(exceptionCaught, isTrue);
       FlutterError.onError = FlutterError.dumpErrorToConsole;
@@ -261,7 +262,7 @@ void main() {
         }
       };
 
-      await tester.pumpWidget(const MaterialApp(home: TestZenView()));
+      await tester.pumpWidget(const TestApp(home: TestZenView()));
 
       expect(exceptionCaught, isTrue,
           reason: 'ZenView should not fallback to Zen.rootScope');
@@ -274,7 +275,7 @@ void main() {
       final controller = CounterController();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create(
             create: () => controller,
             child: const _ParentWrapper(label: 'Initial Label'),
@@ -286,7 +287,7 @@ void main() {
 
       // Rebuild parent with new label parameter
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider.create(
             create: () => controller,
             child: const _ParentWrapper(label: 'Updated Label'),
@@ -315,7 +316,7 @@ class _ParamZenView extends ZenView<CounterController> {
 
   @override
   Widget build(BuildContext context, CounterController controller) {
-    return Scaffold(
+    return TestScaffold(
       body: Text('Label: $label'),
     );
   }

@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
-import '../../reactive/core/rx_tracking.dart';
-import '../../core/zen_logger.dart';
+import 'package:flutter/widgets.dart';
 import '../../core/zen_config.dart';
+import '../../core/zen_logger.dart';
 import '../../core/zen_metrics.dart';
+import '../../reactive/core/rx_tracking.dart';
+import '../../reactive/core/rx_value.dart';
 
 /// The canonical Zenify reactive observer widget.
 ///
@@ -38,10 +39,6 @@ class ZenObserver extends StatefulWidget {
 class _ZenObserverState extends State<ZenObserver> {
   // Track ValueNotifiers (Rx values) accessed in the build method
   final Set<ValueNotifier> _trackedValues = {};
-
-  // For performance optimization
-  bool _needsRebuild = false;
-  Widget? _lastBuildResult;
   int _buildCount = 0;
 
   @override
@@ -58,18 +55,21 @@ class _ZenObserverState extends State<ZenObserver> {
 
   void _removeListeners() {
     for (final value in _trackedValues) {
-      value.removeListener(_onValueChanged);
+      if (value is Rx && value.isDisposed) continue;
+      try {
+        value.removeListener(_onValueChanged);
+        // coverage:ignore-start
+      } catch (_) {
+        // Ignore if a non-Rx ValueNotifier was already disposed
+      }
+      // coverage:ignore-end
     }
     _trackedValues.clear();
   }
 
   void _onValueChanged() {
     if (mounted) {
-      // Instead of immediately rebuilding, flag for rebuild
-      _needsRebuild = true;
-
       ZenLogger.logRxTracking('ZenObserver widget scheduling rebuild');
-
       setState(() {});
     }
   }
@@ -84,51 +84,11 @@ class _ZenObserverState extends State<ZenObserver> {
     }
   }
 
-  // Track values without triggering rebuilds (for dependency collection)
-  // coverage:ignore-start
-  void _trackValueWithoutRebuild(ValueNotifier value) {
-    if (!_trackedValues.contains(value)) {
-      _trackedValues.add(value);
-      value.addListener(_onValueChanged);
-
-      ZenLogger.logRxTracking('Silently tracking value: ${value.runtimeType}');
-    }
-  }
-  // coverage:ignore-end
-
-  @override
-  void didUpdateWidget(covariant ZenObserver oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // When the parent rebuilds this widget, we must rebuild our child
-    // to capture any scope or closure changes.
-    _needsRebuild = true;
-  }
-
   @override
   Widget build(BuildContext context) {
-    // If no rebuild needed and we have a previous result, reuse it
-    // coverage:ignore-start
-    if (!_needsRebuild && _lastBuildResult != null) {
-      // We still need to execute the builder to track dependencies
-      // but we don't need to use its result
-
-      // Use the public method instead of accessing private field directly
-      RxTracking.setTrackerWithoutRebuild(_trackValueWithoutRebuild);
-      widget.builder(); // Just for tracking, we ignore the result
-      RxTracking.clearTracker();
-
-      if (ZenConfig.enablePerformanceMetrics) {
-        ZenMetrics.incrementCounter('obx.skippedRebuilds');
-      }
-
-      return _lastBuildResult!;
-    }
-    // coverage:ignore-end
-
-    // Reset tracking between actual rebuilds
+    // Reset tracking before each build so conditional branches never hold stale listeners
     _removeListeners();
 
-    // Track performance
     if (ZenConfig.enablePerformanceMetrics) {
       ZenMetrics.startTiming('obx.build'); // coverage:ignore-line
       _buildCount++; // coverage:ignore-line
@@ -136,17 +96,13 @@ class _ZenObserverState extends State<ZenObserver> {
           'obx.buildCount', _buildCount); // coverage:ignore-line
     }
 
-    // Set the tracker to capture Rx values used in the build
+    // Push tracker onto the tracking stack to capture Rx values accessed in builder
     RxTracking.setTracker(_trackValue);
 
     Widget result;
     try {
-      // Build the widget (any Rx values used will call _trackValue)
       result = widget.builder();
-      _lastBuildResult = result;
-      _needsRebuild = false;
     } finally {
-      // Always clear the tracker when done
       RxTracking.clearTracker();
 
       if (ZenConfig.enablePerformanceMetrics) {
@@ -154,14 +110,6 @@ class _ZenObserverState extends State<ZenObserver> {
       }
     }
 
-    // Check if tracking was successful.
-    // Suppress the warning when the caller has explicitly opted out —
-    // this is common for widgets where the reactive source (e.g. a
-    // ZenController) may be null during the first build frame because
-    // the ZenProvider is still registering its module. The null-safe
-    // `?.value` idiom silently skips tracking in that case, but the widget
-    // will still react correctly once the controller is available and a
-    // real Rx value is accessed on the next rebuild.
     if (_trackedValues.isEmpty && !widget.suppressEmptyWarning) {
       ZenLogger.logWarning(// coverage:ignore-line
           "No tracked values found in ZenObserver widget. Reactivity won't work.");

@@ -1,5 +1,6 @@
 // test/widgets/zen_scope_widget_test.dart
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../widget_test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -77,7 +78,7 @@ void main() {
       final customScope = Zen.createScope(name: 'TestScope');
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             scope: customScope,
             child: Builder(
@@ -101,7 +102,7 @@ void main() {
       late ZenScope capturedScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             moduleBuilder: () => TestModule(),
             child: Builder(
@@ -132,7 +133,7 @@ void main() {
       late ZenScope capturedScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             moduleBuilder: () => TestModule(),
             scopeName: 'CustomModuleScope',
@@ -158,7 +159,7 @@ void main() {
       late ZenScope capturedScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             moduleBuilder: () => DependentModule(),
             child: Builder(
@@ -190,7 +191,7 @@ void main() {
       late ZenScope childScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             moduleBuilder: () => TestModule(),
             child: Builder(
@@ -234,7 +235,7 @@ void main() {
         'should maintain separate controller instances in different scopes',
         (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: Column(
             children: [
               // First scoped counter
@@ -245,7 +246,7 @@ void main() {
                   builder: (context) {
                     return ZenUpdater<CounterController>(
                       builder: (context, controller) {
-                        return ElevatedButton(
+                        return TestButton(
                           onPressed: controller.increment,
                           child: Text('Counter 1: ${controller.count}'),
                         );
@@ -262,7 +263,7 @@ void main() {
                   builder: (context) {
                     return ZenUpdater<CounterController>(
                       builder: (context, controller) {
-                        return ElevatedButton(
+                        return TestButton(
                           onPressed: controller.increment,
                           child: Text('Counter 2: ${controller.count}'),
                         );
@@ -314,7 +315,7 @@ void main() {
       });
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             scope: testScope,
             child: const Text('Disposable'),
@@ -330,7 +331,7 @@ void main() {
 
       // Dispose by replacing the widget
       await tester.pumpWidget(
-        const MaterialApp(
+        const TestApp(
           home: Text('Replaced'),
         ),
       );
@@ -342,7 +343,7 @@ void main() {
       // Now create a test with an owned scope
       isControllerDisposed = false;
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             moduleBuilder: () => TestModule(),
             child: const Text('Owned Scope'),
@@ -354,7 +355,7 @@ void main() {
 
       // Replace the widget, forcing disposal
       await tester.pumpWidget(
-        const MaterialApp(
+        const TestApp(
           home: Text('Replaced Again'),
         ),
       );
@@ -368,7 +369,7 @@ void main() {
         (WidgetTester tester) async {
       // First render with TestModule: has CounterController + TestService, no serviceValue
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             key: const ValueKey('scope-test-module'),
             moduleBuilder: () => TestModule(),
@@ -389,7 +390,7 @@ void main() {
       // Switch to DependentModule: has TestModule deps (CounterController + TestService) + serviceValue
       // Different key forces a clean unmount/remount rather than didUpdateWidget.
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: ZenProvider(
             key: const ValueKey('scope-dependent-module'),
             moduleBuilder: () => DependentModule(),
@@ -415,7 +416,7 @@ void main() {
       bool didThrow = false;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: Builder(
             builder: (context) {
               try {
@@ -441,7 +442,7 @@ void main() {
       late ZenScope? nullScope;
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestApp(
           home: Builder(
             builder: (context) {
               nullScope = ZenProvider.maybeOf(context);
