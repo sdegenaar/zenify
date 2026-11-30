@@ -402,6 +402,37 @@ final createPost = ZenMutation<Post, Post>(
 
 Using optimistic updates, users see changes immediately, even offline. Mutations are queued and sync when back online.
 
+### Offline Queued Status (`ZenMutationStatus.queued`) & Dead-Letter Queue (v2.5.0+)
+
+When a keyed mutation runs while offline, it transitions to `ZenMutationStatus.queued` (`mutation.isQueued == true`, `isLoading == false`, `error == null`). You can render a dedicated offline state in `.when()`:
+
+```dart
+savePost.when(
+  idle: () => const Text('Save'),
+  loading: () => const ZenLoadingIndicator(size: 18),
+  queued: () => const Text('Saved offline — will sync when online'),
+  success: (_) => const Text('Saved'),
+  error: (e) => Text('Failed: $e'),
+);
+```
+
+To prevent a permanent `4xx` / validation failure from blocking subsequent FIFO jobs forever, `ZenMutationQueue` supports bounded retries and a persisted dead-letter queue (default `maxRetries: 3`):
+
+```dart
+ZenMutationQueue.instance.configure(
+  maxRetries: 3,
+  shouldRetry: (error) => error is! ValidationException,
+  onDeadLetter: (job, error) {
+    logger.warning('Mutation ${job.mutationKey} dead-lettered: $error');
+  },
+);
+
+// Inspect, retry, or clear permanently failed jobs
+final failed = ZenMutationQueue.instance.deadLetterJobs;
+ZenMutationQueue.instance.retryDeadLetter(failed.first.id);
+ZenMutationQueue.instance.clearDeadLetters();
+```
+
 ---
 
 ## 4. Network Modes

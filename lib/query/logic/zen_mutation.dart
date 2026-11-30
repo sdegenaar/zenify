@@ -104,6 +104,9 @@ class ZenMutation<TData, TVariables> extends ZenController {
   /// Whether the mutation failed
   bool get isError => status.value == ZenMutationStatus.error;
 
+  /// Whether the mutation was queued offline awaiting replay
+  bool get isQueued => status.value == ZenMutationStatus.queued;
+
   ZenMutation({
     required this.mutationFn,
     this.mutationKey,
@@ -129,8 +132,11 @@ class ZenMutation<TData, TVariables> extends ZenController {
   /// Number of currently running mutations globally.
   static final RxInt activeMutations = RxInt(0);
 
-  /// Active mutations grouped by mutationKey.
-  static final Map<String, int> _activeByKey = {};
+  /// Active mutations grouped by mutationKey (reactive per key).
+  static final Map<String, RxInt> _activeByKey = {};
+
+  static RxInt _counterForKey(String mutationKey) =>
+      _activeByKey.putIfAbsent(mutationKey, () => RxInt(0));
 
   /// Returns true if ANY mutation is currently running.
   ///
@@ -138,16 +144,25 @@ class ZenMutation<TData, TVariables> extends ZenController {
   static bool get anyMutating => activeMutations.value > 0;
 
   /// Returns true if a mutation with the given [mutationKey] is currently running.
+  ///
+  /// Reactive: Reading this inside a `ZenObserver` or `computed()` automatically
+  /// tracks only [mutationKey] and rebuilds when mutations for that key start or finish.
   static bool isMutatingKey(String mutationKey) =>
-      (_activeByKey[mutationKey] ?? 0) > 0;
+      _counterForKey(mutationKey).value > 0;
 
   /// Returns the number of currently running mutations with the given [mutationKey].
+  ///
+  /// Reactive: Reading this inside a `ZenObserver` or `computed()` tracks [mutationKey].
   static int activeMutationsForKey(String mutationKey) =>
-      _activeByKey[mutationKey] ?? 0;
+      _counterForKey(mutationKey).value;
 
   /// Reset all active mutation counters (primarily for testing and full reset).
   static void resetActiveCounters() {
     activeMutations.value = 0;
+    for (final counter in _activeByKey.values) {
+      counter.value = 0;
+      counter.dispose();
+    }
     _activeByKey.clear();
   }
 
@@ -176,7 +191,8 @@ class ZenMutation<TData, TVariables> extends ZenController {
 
     activeMutations.value++;
     if (mutationKey != null) {
-      _activeByKey[mutationKey!] = (_activeByKey[mutationKey!] ?? 0) + 1;
+      final keyCounter = _counterForKey(mutationKey!);
+      keyCounter.value++;
     }
     Object? context;
 
@@ -264,11 +280,10 @@ class ZenMutation<TData, TVariables> extends ZenController {
     } finally {
       activeMutations.value--;
       if (mutationKey != null) {
-        final current = (_activeByKey[mutationKey!] ?? 1) - 1;
-        if (current <= 0) {
-          _activeByKey.remove(mutationKey!);
-        } else {
-          _activeByKey[mutationKey!] = current;
+        final keyCounter = _activeByKey[mutationKey!];
+        if (keyCounter != null && !keyCounter.isDisposed) {
+          final next = keyCounter.value - 1;
+          keyCounter.value = next > 0 ? next : 0;
         }
       }
     }
@@ -332,7 +347,7 @@ class ZenMutation<TData, TVariables> extends ZenController {
     // Queued offline is not an error state — clear loading and error cleanly
     error.value = null;
     _isLoadingNotifier?.value = false;
-    status.value = ZenMutationStatus.idle;
+    status.value = ZenMutationStatus.queued;
     update();
 
     return null;

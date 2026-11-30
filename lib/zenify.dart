@@ -70,6 +70,7 @@ export 'mixins/zen_ticker_provider.dart';
 
 // ===== EXTENSIONS =====
 export 'query/extensions/zen_scope_query_extension.dart';
+export 'query/extensions/zen_controller_query_extension.dart';
 
 // ===== DEBUG UTILITIES =====
 // Separate namespace - not part of main API

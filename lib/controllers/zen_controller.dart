@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../core/zen_logger.dart';
 import '../core/zen_config.dart';
 import '../core/zen_metrics.dart';
+import '../reactive/computed/rx_computed.dart';
 import '../reactive/core/rx_value.dart';
 import '../workers/zen_workers.dart';
 import '../effects/zen_effects.dart';
@@ -17,6 +18,9 @@ abstract class ZenController {
 
   // MEMORY LEAK PREVENTION: Auto-track reactive objects
   final List<Rx> _reactiveObjects = [];
+
+  // MEMORY LEAK PREVENTION: Auto-track computed values
+  final List<RxComputed> _computedObjects = [];
 
   // MEMORY LEAK PREVENTION: Auto-track child controllers (queries, nested controllers)
   final List<ZenController> _childControllers = [];
@@ -88,10 +92,42 @@ abstract class ZenController {
     return rxSet;
   }
 
+  /// Create and auto-track a computed reactive value - PREVENTS MEMORY LEAKS
+  ///
+  /// Automatically disposed when this controller is disposed, preventing
+  /// lingering listeners on global services or shared reactive state.
+  /// Works cleanly in both `late final` fields and `onInit()` without
+  /// colliding with the top-level `computed()` helper.
+  ///
+  /// Example:
+  /// ```dart
+  /// class CartController extends ZenController {
+  ///   final items = <CartItem>[].obs();
+  ///   late final total = obsComputed(() =>
+  ///       items.value.fold(0.0, (sum, i) => sum + i.price));
+  /// }
+  /// ```
+  RxComputed<T> obsComputed<T>(T Function() computation) {
+    if (_disposed) {
+      throw StateError('Cannot create computed value on disposed controller');
+    }
+
+    final rxComputed = RxComputed<T>(computation);
+    _trackComputedObject(rxComputed);
+    return rxComputed;
+  }
+
   /// Manually track a reactive object (for external reactive objects)
   void trackReactive(Rx reactive) {
     if (!_disposed) {
       _trackReactiveObject(reactive);
+    }
+  }
+
+  /// Manually track a computed reactive value for automatic disposal
+  void trackComputed(RxComputed computedValue) {
+    if (!_disposed) {
+      _trackComputedObject(computedValue);
     }
   }
 
@@ -104,8 +140,20 @@ abstract class ZenController {
     }
   }
 
+  /// Internal method to track computed objects with duplicate prevention
+  void _trackComputedObject(RxComputed computedValue) {
+    if (!_computedObjects.contains(computedValue)) {
+      _computedObjects.add(computedValue);
+      ZenLogger.logDebug(
+          'Controller $runtimeType: Tracking computed ${computedValue.runtimeType} (total: ${_computedObjects.length})');
+    }
+  }
+
   /// Get count of tracked reactive objects for debugging
   int get reactiveObjectCount => _reactiveObjects.length;
+
+  /// Get count of tracked computed objects for debugging
+  int get computedObjectCount => _computedObjects.length;
 
   /// Get count of tracked child controllers for debugging
   int get childControllerCount => _childControllers.length;
@@ -562,6 +610,7 @@ abstract class ZenController {
     return {
       'reactive_objects': _reactiveObjects.length,
       'reactive_types': reactiveStats,
+      'computed_objects': _computedObjects.length,
       'child_controllers': _childControllers.length,
       'child_controller_types': childControllerStats,
       'workers': _workers.length,
@@ -609,6 +658,31 @@ abstract class ZenController {
     if (ZenConfig.enablePerformanceMetrics) {
       ZenMetrics.incrementCounter('controller.reactive_objects_disposed');
     }
+  }
+
+  /// Dispose all tracked computed objects - PREVENTS MEMORY LEAKS
+  void _disposeComputedObjects() {
+    if (_computedObjects.isNotEmpty) {
+      ZenLogger.logDebug(
+          'Controller $runtimeType: Disposing ${_computedObjects.length} computed objects');
+    }
+
+    for (final computedValue in _computedObjects) {
+      try {
+        if (!computedValue.isDisposed) {
+          computedValue.dispose();
+        }
+        // coverage:ignore-start
+      } catch (e, stack) {
+        ZenLogger.logError(
+            'Error disposing computed object ${computedValue.runtimeType}',
+            e,
+            stack);
+      }
+      // coverage:ignore-end
+    }
+
+    _computedObjects.clear();
   }
 
   /// Dispose all tracked child controllers (queries, nested controllers) - PREVENTS MEMORY LEAKS
@@ -671,6 +745,9 @@ abstract class ZenController {
 
     // Mark as disposed early to prevent new operations
     _disposed = true;
+
+    // Dispose all computed objects before reactive objects so listeners detach cleanly
+    _disposeComputedObjects();
 
     // Dispose all reactive objects first - PREVENTS MEMORY LEAKS
     _disposeReactiveObjects();

@@ -24,12 +24,12 @@ void main() {
   Zen.init();
   
   // Create QueryClient with your app's default options
-  final queryClient = ZenQueryClient(
+  const queryClient = ZenQueryClient(
     defaultOptions: ZenQueryClientOptions(
       queries: ZenQueryConfig(
         staleTime: Duration.zero,        // Always refetch
         retryCount: 1,                   // Retry once
-        refetchOnMount: true,
+        refetchOnMount: RefetchBehavior.always,
         enableBackgroundRefetch: true,
       ),
     ),
@@ -55,42 +55,23 @@ final usersQuery = ZenQuery<List<User>>(
 // retryCount: 1 (from QueryClient)
 ```
 
-### 3. Override Defaults for Specific Queries
+### 3. Partial Per-Query Overrides (v2.5.0+)
 
-Use the `copyWith` pattern to override specific fields:
+Passing a `ZenQueryConfig` on an individual query performs a **true partial override** — only the fields you explicitly specify override `ZenQueryClient`'s defaults, while all omitted fields inherit from `ZenQueryClient`:
 
 ```dart
-// Get the client defaults
-final queryClient = Zen.find<ZenQueryClient>();
-final defaults = queryClient.getQueryDefaults();
-
-// Override specific fields
 final postsQuery = ZenQuery<List<Post>>(
   queryKey: 'posts',
   fetcher: (token) => api.getPosts(),
-  config: defaults.copyWith(
-    retryCount: 5,              // Override retryCount
-    staleTime: Duration(minutes: 5), // Override staleTime
-    // All other fields inherited from defaults
+  config: const ZenQueryConfig(
+    persist: true,                  // Overrides only `persist`
+    retryCount: 5,                  // Overrides only `retryCount`
+    // staleTime, refetchOnMount, networkMode, etc. are inherited from ZenQueryClient!
   ),
 );
 ```
 
-### 4. Alternative: Direct Config Override
-
-You can also pass a complete config (though this won't inherit from QueryClient):
-
-```dart
-final query = ZenQuery<Data>(
-  queryKey: 'data',
-  fetcher: (token) => api.getData(),
-  config: ZenQueryConfig(
-    staleTime: Duration(hours: 1),
-    retryCount: 10,
-    // Uses library defaults for other fields
-  ),
-);
-```
+You can also compose reusable config variants with `copyWith()` — unset fields stay partial so subsequent merges with `ZenQueryClient` continue to inherit client defaults.
 
 ## Common Patterns
 
@@ -98,23 +79,23 @@ final query = ZenQuery<Data>(
 
 ```dart
 // Development: aggressive refetching
-final devClient = ZenQueryClient(
+const devClient = ZenQueryClient(
   defaultOptions: ZenQueryClientOptions(
     queries: ZenQueryConfig(
       staleTime: Duration.zero,
-      refetchOnMount: true,
-      refetchOnFocus: true,
+      refetchOnMount: RefetchBehavior.always,
+      refetchOnFocus: RefetchBehavior.always,
     ),
   ),
 );
 
 // Production: conservative caching
-final prodClient = ZenQueryClient(
+const prodClient = ZenQueryClient(
   defaultOptions: ZenQueryClientOptions(
     queries: ZenQueryConfig(
       staleTime: Duration(minutes: 5),
       cacheTime: Duration(hours: 1),
-      refetchOnMount: false,
+      refetchOnMount: RefetchBehavior.never,
     ),
   ),
 );
@@ -125,7 +106,7 @@ Zen.put(kDebugMode ? devClient : prodClient);
 ### Offline-First Apps
 
 ```dart
-final offlineClient = ZenQueryClient(
+const offlineClient = ZenQueryClient(
   defaultOptions: ZenQueryClientOptions(
     queries: ZenQueryConfig(
       staleTime: Duration(days: 1),
@@ -140,12 +121,12 @@ final offlineClient = ZenQueryClient(
 ### Real-Time Apps
 
 ```dart
-final realtimeClient = ZenQueryClient(
+const realtimeClient = ZenQueryClient(
   defaultOptions: ZenQueryClientOptions(
     queries: ZenQueryConfig(
       staleTime: Duration.zero,
-      refetchOnFocus: true,
-      refetchOnReconnect: true,
+      refetchOnFocus: RefetchBehavior.always,
+      refetchOnReconnect: RefetchBehavior.always,
       enableBackgroundRefetch: true,
       refetchInterval: Duration(seconds: 30),
     ),

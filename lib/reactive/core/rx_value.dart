@@ -2,16 +2,54 @@
 import 'package:flutter/foundation.dart';
 import '../utils/rx_timing.dart';
 import 'reactive_base.dart';
+import 'rx_batch.dart';
 import 'rx_tracking.dart';
 
 /// A reactive value holder that uses Flutter's ValueNotifier under the hood
-class Rx<T> extends ValueNotifier<T> implements ReactiveValue<T> {
+class Rx<T> extends ValueNotifier<T>
+    implements ReactiveValue<T>, RxBatchableNotifier {
   bool _disposed = false;
+  bool _hasBatchBaseline = false;
+  T? _batchBaselineValue;
+  bool _forceNotify = false;
+
+  /// Mark-phase dirty callbacks registered by dependent [RxComputed] instances.
+  final Set<VoidCallback> _computedListeners = {};
 
   Rx(super.initialValue);
 
+  /// Execute multiple reactive writes as a single atomic update.
+  ///
+  /// Underlying `.value` reads reflect new values immediately inside [fn],
+  /// while `ZenObserver` rebuilds, `ZenWorker` callbacks, and listened
+  /// `RxComputed` evaluations are deferred and flushed once when the outermost
+  /// batch completes.
+  ///
+  /// ```dart
+  /// Rx.batch(() {
+  ///   firstName.value = 'Ada';
+  ///   lastName.value = 'Lovelace';
+  /// });
+  /// ```
+  static T batch<T>(T Function() fn) => RxBatch.run<T>(fn);
+
+  /// Whether an [Rx.batch] transaction is currently active.
+  static bool get isBatching => RxBatch.isBatching;
+
   /// Whether this Rx instance has been disposed
+  @override
   bool get isDisposed => _disposed;
+
+  /// Internal: register a mark-phase dirty callback from a dependent [RxComputed].
+  void addComputedListener(VoidCallback callback) {
+    if (_disposed) return;
+    _computedListeners.add(callback);
+  }
+
+  /// Internal: remove a mark-phase dirty callback from a dependent [RxComputed].
+  void removeComputedListener(VoidCallback callback) {
+    _computedListeners.remove(callback);
+  }
 
   // Override the value getter to automatically track access
   @override
@@ -23,7 +61,13 @@ class Rx<T> extends ValueNotifier<T> implements ReactiveValue<T> {
 
   @override
   set value(T newValue) {
-    // Let ValueNotifier handle the equality check and notification
+    if (super.value == newValue) return;
+    if (!_hasBatchBaseline) {
+      _batchBaselineValue = super.value;
+      _hasBatchBaseline = true;
+    }
+    // ValueNotifier.value= updates backing field and calls notifyListeners(),
+    // which performs mark-phase dirtying + batch scheduling below.
     super.value = newValue;
   }
 
@@ -49,13 +93,43 @@ class Rx<T> extends ValueNotifier<T> implements ReactiveValue<T> {
 
   /// Refresh/notify listeners even if value hasn't changed
   void refresh() {
+    _forceNotify = true;
     notifyListeners();
+  }
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    if (_computedListeners.isNotEmpty) {
+      for (final callback in _computedListeners.toList()) {
+        callback();
+      }
+    }
+    RxBatch.scheduleNotifier(this);
+    RxBatch.flushIfNotBatching();
+  }
+
+  @override
+  void flushBatchNotification() {
+    final shouldNotify = _forceNotify ||
+        !_hasBatchBaseline ||
+        super.value != _batchBaselineValue;
+    _forceNotify = false;
+    _hasBatchBaseline = false;
+    _batchBaselineValue = null;
+    if (shouldNotify && !_disposed) {
+      super.notifyListeners();
+    }
   }
 
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _computedListeners.clear();
+    _hasBatchBaseline = false;
+    _batchBaselineValue = null;
+    _forceNotify = false;
     RxTimingUtils.unregister(this);
     super.dispose();
   }

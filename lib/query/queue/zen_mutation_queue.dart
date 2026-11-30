@@ -9,27 +9,69 @@ import 'zen_mutation_job.dart';
 typedef ZenMutationHandler = Future<dynamic> Function(
     Map<String, dynamic> payload);
 
+/// Predicate determining whether a replay error is transient/retryable.
+///
+/// Return `false` for permanent errors (e.g. 400/404/422 validation errors)
+/// so the job moves immediately to the dead-letter queue instead of blocking
+/// subsequent FIFO jobs.
+typedef ZenMutationRetryPredicate = bool Function(Object error);
+
+/// Callback invoked when a queued mutation exceeds `maxRetries` or fails with
+/// a non-retryable error and is moved to the dead-letter queue.
+typedef ZenMutationDeadLetterCallback = void Function(
+    ZenMutationJob job, Object error);
+
 /// Manages the offline mutation queue.
 ///
-/// Stores failed mutations and replays them when the network returns.
+/// Stores offline mutations and replays them in strict FIFO order when the
+/// network returns. Supports bounded retries and a persisted dead-letter queue
+/// so permanent errors never deadlock subsequent jobs.
 class ZenMutationQueue {
   static final ZenMutationQueue instance = ZenMutationQueue._();
   ZenMutationQueue._();
 
+  static const int defaultMaxRetries = 3;
+
   final Queue<ZenMutationJob> _queue = Queue<ZenMutationJob>();
+  final List<ZenMutationJob> _deadLetterJobs = [];
   ZenStorage? _storage;
   bool _isProcessing = false;
 
+  int _maxRetries = defaultMaxRetries;
+  ZenMutationRetryPredicate? _shouldRetry;
+  ZenMutationDeadLetterCallback? _onDeadLetter;
+
   /// Subscription to the network connectivity stream.
-  /// Stored so it can be cancelled when [setNetworkStream] is called again
-  /// (e.g. after a hot-restart or re-init), preventing duplicate listeners.
   StreamSubscription<bool>? _networkSubscription;
+
+  /// Maximum replay attempts per job before moving to [deadLetterJobs].
+  int get maxRetries => _maxRetries;
 
   /// Get the number of pending mutations in the queue
   int get pendingCount => _queue.length;
 
   /// Get a list of pending mutation jobs (for debugging/devtools)
   List<ZenMutationJob> get pendingJobs => _queue.toList();
+
+  /// Number of permanently failed jobs currently in the dead-letter queue.
+  int get deadLetterCount => _deadLetterJobs.length;
+
+  /// Unmodifiable list of permanently failed jobs awaiting inspection or manual retry.
+  List<ZenMutationJob> get deadLetterJobs => List.unmodifiable(_deadLetterJobs);
+
+  /// Configure retry and dead-letter behavior for offline queue replay.
+  void configure({
+    int maxRetries = defaultMaxRetries,
+    ZenMutationRetryPredicate? shouldRetry,
+    ZenMutationDeadLetterCallback? onDeadLetter,
+  }) {
+    if (maxRetries < 1) {
+      throw ArgumentError.value(maxRetries, 'maxRetries', 'must be >= 1');
+    }
+    _maxRetries = maxRetries;
+    _shouldRetry = shouldRetry;
+    _onDeadLetter = onDeadLetter;
+  }
 
   /// Initialize the queue and restore from storage if available.
   ///
@@ -47,22 +89,22 @@ class ZenMutationQueue {
     }
   }
 
-  /// Clear all queued jobs, handlers, storage reference, and network listener.
-  /// Called automatically by `Zen.reset()`.
+  /// Clear all queued jobs, dead-letter jobs, handlers, configuration, storage,
+  /// and network listener. Called automatically by `Zen.reset()`.
   void reset() {
     _networkSubscription?.cancel();
     _networkSubscription = null;
     _queue.clear();
+    _deadLetterJobs.clear();
     _registry.clear();
     _storage = null;
     _isProcessing = false;
+    _maxRetries = defaultMaxRetries;
+    _shouldRetry = null;
+    _onDeadLetter = null;
   }
 
   /// Set the network stream to listen for connectivity changes.
-  ///
-  /// Cancels any previous subscription before attaching to the new stream,
-  /// ensuring that calling this method more than once (e.g. after a hot-restart
-  /// or test re-init) does not accumulate duplicate listeners.
   void setNetworkStream(Stream<bool> stream) {
     _networkSubscription?.cancel();
     _networkSubscription = stream.listen((isOnline) {
@@ -86,13 +128,33 @@ class ZenMutationQueue {
     _persist();
   }
 
-  /// Process the queue (replay mutations)
+  /// Move a dead-letter job back to the active queue with `retryCount: 0`
+  /// and trigger replay immediately if online.
+  void retryDeadLetter(String id) {
+    final index = _deadLetterJobs.indexWhere((job) => job.id == id);
+    if (index == -1) return;
+    final job = _deadLetterJobs.removeAt(index).copyWith(retryCount: 0);
+    _queue.add(job);
+    _persist();
+    if (ZenQueryCache.instance.isOnline) {
+      unawaited(process());
+    }
+  }
+
+  /// Remove all jobs from the dead-letter queue and persist.
+  void clearDeadLetters() {
+    _deadLetterJobs.clear();
+    _persist();
+  }
+
+  /// Process the queue (replay mutations) in strict FIFO order.
   ///
-  /// Replays queued mutations sequentially in strict FIFO order.
-  /// If a mutation fails (due to network or execution error), processing stops immediately
-  /// to prevent out-of-order execution in order-sensitive workloads (e.g. chat messages,
-  /// financial transactions, document edits). The failed job remains at the head of the queue
-  /// to be retried on the next reconnect.
+  /// - If a job fails with a retryable error and has remaining retries
+  ///   (`retryCount + 1 < maxRetries`), its retry count is persisted and
+  ///   processing pauses to preserve strict FIFO ordering until the next pass.
+  /// - If a job fails with a non-retryable error (`shouldRetry(e) == false`)
+  ///   or reaches `maxRetries`, it moves to [deadLetterJobs], [onDeadLetter]
+  ///   is invoked, and FIFO replay continues with subsequent jobs.
   Future<void> process() async {
     if (_isProcessing || _queue.isEmpty || !ZenQueryCache.instance.isOnline) {
       return;
@@ -103,17 +165,45 @@ class ZenMutationQueue {
         'Processing offline mutation queue (${_queue.length} jobs)...');
 
     try {
-      // Process strictly in order (FIFO)
       while (_queue.isNotEmpty && ZenQueryCache.instance.isOnline) {
         final job = _queue.first;
 
         try {
           await _executeJob(job);
-          remove(job.id); // Success! Remove from queue.
+          remove(job.id);
         } catch (e) {
           ZenLogger.logError('Failed to replay mutation ${job.id}', e);
-          // Stop on failure to preserve sequential ordering.
-          // Remaining jobs will be processed on subsequent reconnect attempts.
+
+          // Guard against queue.remove() or queue.reset() during await
+          if (_queue.isEmpty || _queue.first.id != job.id) {
+            break;
+          }
+
+          final updated = job.copyWith(retryCount: job.retryCount + 1);
+          final retryable = _shouldRetry?.call(e) ?? true;
+
+          if (!retryable || updated.retryCount >= _maxRetries) {
+            _queue.removeFirst();
+            _deadLetterJobs.add(updated);
+            _persist();
+            try {
+              _onDeadLetter?.call(updated, e);
+            } catch (cbErr, cbStack) {
+              ZenLogger.logError(
+                  'Error in ZenMutationQueue onDeadLetter callback',
+                  cbErr,
+                  cbStack);
+            }
+            ZenLogger.logWarning(
+                'Mutation ${updated.id} moved to dead-letter queue after ${updated.retryCount} attempt(s)');
+            continue;
+          }
+
+          // Retryable failure with retries remaining: update head & pause pass
+          // to preserve strict sequential ordering.
+          _queue.removeFirst();
+          _queue.addFirst(updated);
+          _persist();
           break;
         }
       }
@@ -125,9 +215,7 @@ class ZenMutationQueue {
   /// Map of mutation keys to handler functions
   final Map<String, ZenMutationHandler> _registry = {};
 
-  /// Register mutation handlers
-  ///
-  /// Required for replaying offline mutations.
+  /// Register mutation handlers required for replaying offline mutations.
   void registerHandlers(Map<String, ZenMutationHandler> handlers) {
     _registry.addAll(handlers);
   }
@@ -149,8 +237,12 @@ class ZenMutationQueue {
   Future<void> _persist() async {
     if (_storage == null) return;
     final jsonList = _queue.map((e) => e.toJson()).toList();
+    final deadLetterList = _deadLetterJobs.map((e) => e.toJson()).toList();
     try {
-      await _storage!.write('zen_mutation_queue', {'queue': jsonList});
+      await _storage!.write('zen_mutation_queue', {
+        'queue': jsonList,
+        'deadLetter': deadLetterList,
+      });
     } catch (e) {
       ZenLogger.logWarning('Failed to persist mutation queue: $e');
     }
@@ -167,6 +259,13 @@ class ZenMutationQueue {
           _queue.add(ZenMutationJob.fromJson(item));
         }
         ZenLogger.logDebug('Restored ${_queue.length} mutations from storage');
+      }
+      if (data != null && data['deadLetter'] is List) {
+        final deadList = data['deadLetter'] as List;
+        _deadLetterJobs.clear();
+        for (final item in deadList) {
+          _deadLetterJobs.add(ZenMutationJob.fromJson(item));
+        }
       }
     } catch (e) {
       ZenLogger.logWarning('Failed to restore mutation queue: $e');

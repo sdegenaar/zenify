@@ -29,6 +29,9 @@ enum ZenMutationStatus {
 
   /// Mutation failed with an error
   error,
+
+  /// Mutation was queued offline and is awaiting replay when connectivity returns
+  queued,
 }
 
 /// Status of the network request for a query

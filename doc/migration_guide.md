@@ -84,7 +84,7 @@ dependencies:
 
 # Add
 dependencies:
-  zenify: ^2.4.0
+  zenify: ^2.5.0
 ```
 
 ### 2. Update imports
@@ -576,7 +576,7 @@ If your app relies heavily on GetX navigation or i18n, factor that into your mig
 
 ## Migration Checklist
 
-- [ ] Replace `get:` with `zenify: ^2.4.0` in `pubspec.yaml`
+- [ ] Replace `get:` with `zenify: ^2.5.0` in `pubspec.yaml`
 - [ ] Replace `import 'package:get/get.dart'` with `import 'package:zenify/zenify.dart'`
 - [ ] Change `GetMaterialApp` to `MaterialApp`, add `Zen.init()` in `main()`
 - [ ] Rename `GetxController` → `ZenController`, `GetxService` → `ZenService`

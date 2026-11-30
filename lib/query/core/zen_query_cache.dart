@@ -6,6 +6,7 @@ import 'package:zenify/query/core/zen_storage.dart';
 import '../../core/zen_logger.dart';
 import '../../di/zen_lifecycle.dart';
 import '../logic/zen_query.dart';
+import '../logic/zen_stream_query.dart';
 import 'zen_query_config.dart';
 import 'zen_query_enums.dart';
 import 'zen_query_filter.dart';
@@ -56,8 +57,14 @@ class ZenQueryCache {
   // Map of query key to query instance
   final Map<String, ZenQuery> _queries = {};
 
+  // Map of cache key to active stream query instance
+  final Map<String, ZenStreamQuery> _streamQueries = {};
+
   // Track which queries belong to which scope
   final Map<String, Set<String>> _scopeQueries = {};
+
+  // Track which stream queries belong to which scope
+  final Map<String, Set<String>> _scopeStreamQueries = {};
 
   // Tag index: tag -> Set of query keys that carry that tag
   final Map<String, Set<String>> _tagIndex = {};
@@ -233,6 +240,51 @@ class ZenQueryCache {
     }
   }
 
+  /// Register a global [ZenStreamQuery] in the cache for lookup, tag indexing,
+  /// invalidation, and DevTools visibility.
+  void registerStream<T>(ZenStreamQuery<T> streamQuery) {
+    _streamQueries[streamQuery.cacheKey] = streamQuery;
+    _indexTags(streamQuery.cacheKey, streamQuery.tags);
+    ZenLogger.logDebug('Registered stream query: ${streamQuery.queryKey}');
+  }
+
+  /// Register a scoped [ZenStreamQuery] with automatic scope tracking.
+  void registerScopedStream<T>(
+    ZenStreamQuery<T> streamQuery,
+    String scopedKey,
+    String scopeId,
+  ) {
+    _streamQueries[scopedKey] = streamQuery;
+    _indexTags(scopedKey, streamQuery.tags);
+    _scopeStreamQueries.putIfAbsent(scopeId, () => <String>{}).add(scopedKey);
+    ZenLogger.logDebug(
+      'Registered scoped stream query: ${streamQuery.queryKey} '
+      '(scopedKey: $scopedKey, scopeId: $scopeId)',
+    );
+  }
+
+  /// Unregister a [ZenStreamQuery] from the cache.
+  void unregisterStream(String cacheKey) {
+    final removed = _streamQueries.remove(cacheKey);
+    if (!_queries.containsKey(cacheKey)) {
+      _unindexTags(cacheKey);
+    }
+    _scopeStreamQueries.forEach((_, keys) => keys.remove(cacheKey));
+    _scopeStreamQueries.removeWhere((_, keys) => keys.isEmpty);
+    if (removed != null) {
+      ZenLogger.logDebug('Unregistered stream query: $cacheKey');
+    }
+  }
+
+  /// Retrieve an active [ZenStreamQuery] by key.
+  ZenStreamQuery<T>? getStreamQuery<T>(Object queryKey) {
+    final normalizedKey = QueryKey.normalize(queryKey);
+    return _streamQueries[normalizedKey] as ZenStreamQuery<T>?;
+  }
+
+  /// Returns all registered [ZenStreamQuery] instances.
+  List<ZenStreamQuery> getAllStreamQueries() => _streamQueries.values.toList();
+
   // ---------------------------------------------------------------------------
   // Tag index helpers
   // ---------------------------------------------------------------------------
@@ -293,23 +345,42 @@ class ZenQueryCache {
         'Refetched ${refetchFutures.length} queries in scope: $scopeId');
   }
 
-  /// Clear all queries in a specific scope
+  /// Clear all queries and stream queries in a specific scope
   void clearScope(String scopeId) {
     final scopeQueries = _scopeQueries[scopeId];
-    if (scopeQueries == null) return;
+    final scopeStreams = _scopeStreamQueries[scopeId];
+    if (scopeQueries == null && scopeStreams == null) return;
 
-    final keysToRemove = List<String>.from(scopeQueries);
-    for (final key in keysToRemove) {
-      _cache[key]?.expiryTimer?.cancel();
-      _cache.remove(key);
-      _queries.remove(key);
-      _pendingFetches.remove(key);
-      _unindexTags(key);
+    int clearedCount = 0;
+    if (scopeQueries != null) {
+      final keysToRemove = List<String>.from(scopeQueries);
+      for (final key in keysToRemove) {
+        _cache[key]?.expiryTimer?.cancel();
+        _cache.remove(key);
+        _queries.remove(key);
+        _pendingFetches.remove(key);
+        _unindexTags(key);
+      }
+      clearedCount += keysToRemove.length;
+      _scopeQueries.remove(scopeId);
     }
 
-    _scopeQueries.remove(scopeId);
-    ZenLogger.logDebug(
-        'Cleared ${keysToRemove.length} queries from scope: $scopeId');
+    if (scopeStreams != null) {
+      final streamKeys = List<String>.from(scopeStreams);
+      for (final key in streamKeys) {
+        _cache[key]?.expiryTimer?.cancel();
+        _cache.remove(key);
+        final streamQuery = _streamQueries.remove(key);
+        _unindexTags(key);
+        if (streamQuery != null && !streamQuery.isDisposed) {
+          streamQuery.dispose();
+        }
+      }
+      clearedCount += streamKeys.length;
+      _scopeStreamQueries.remove(scopeId);
+    }
+
+    ZenLogger.logDebug('Cleared $clearedCount queries from scope: $scopeId');
   }
 
   /// Get all queries in a specific scope
@@ -406,6 +477,21 @@ class ZenQueryCache {
       }
     }
     return matchingKeys;
+  }
+
+  /// Mirror a [ZenStreamQuery]'s latest event into the memory cache without
+  /// spawning a background expiry timer (so widget tests using streams never
+  /// fail with pending timers; expiration is still checked lazily via `isExpired`).
+  void updateStreamCache<T>(String cacheKey, T data, DateTime timestamp) {
+    final streamQuery = _streamQueries[cacheKey];
+    final cacheTime =
+        streamQuery?.config.cacheTime ?? const Duration(minutes: 5);
+    _cache[cacheKey]?.expiryTimer?.cancel();
+    _cache[cacheKey] = _CacheEntry<T>(
+      data: data,
+      timestamp: timestamp,
+      cacheTime: cacheTime,
+    );
   }
 
   /// Update cache for a query
@@ -768,17 +854,21 @@ class ZenQueryCache {
     return _cache[normalizedKey]?.timestamp;
   }
 
-  /// Invalidate query (mark as stale)
+  /// Invalidate query (mark as stale; resubscribes matching [ZenStreamQuery])
   void invalidateQuery(Object queryKey) {
-    // Changed to Object
     final normalizedKey = QueryKey.normalize(queryKey);
     final query = _queries[normalizedKey];
     if (query != null) {
       query.invalidate();
     }
+    final streamQuery = _streamQueries[normalizedKey];
+    if (streamQuery != null && !streamQuery.isDisposed) {
+      streamQuery.resubscribe();
+    }
   }
 
-  /// Invalidate queries matching [filterOrPredicate] (mark as stale and refetch if active).
+  /// Invalidate queries matching [filterOrPredicate] (mark as stale and refetch if active;
+  /// resubscribes matching [ZenStreamQuery] instances).
   ///
   /// Can be called with:
   /// - [ZenQueryFilter]: Invalidates all queries matching the filter criteria.
@@ -794,16 +884,35 @@ class ZenQueryCache {
           count++;
         }
       }
+      for (final streamQuery in _streamQueries.values.toList()) {
+        if (!streamQuery.isDisposed) {
+          streamQuery.resubscribe();
+          count++;
+        }
+      }
       ZenLogger.logDebug('Invalidated all $count active queries');
     } else if (filterOrPredicate is ZenQueryFilter) {
       final matching = getQueries(filterOrPredicate);
       for (final query in matching) {
         query.invalidate();
       }
+      for (final entry in _streamQueries.entries.toList()) {
+        final sq = entry.value;
+        if (!sq.isDisposed &&
+            filterOrPredicate.matchesKeyAndTags(
+              sq.queryKey,
+              queryTags: sq.tags,
+              queryIsStale: false,
+              queryIsFetching: sq.isLoading.value,
+            )) {
+          sq.resubscribe();
+        }
+      }
       ZenLogger.logDebug(
           'Invalidated ${matching.length} queries matching filter');
     } else if (filterOrPredicate is bool Function(String key)) {
-      for (final key in _queries.keys.toList()) {
+      final allKeys = <String>{..._queries.keys, ..._streamQueries.keys};
+      for (final key in allKeys) {
         if (filterOrPredicate(key)) {
           invalidateQuery(key);
         }
@@ -844,6 +953,11 @@ class ZenQueryCache {
       final query = _queries[key];
       if (query != null && !query.isDisposed) {
         query.invalidate();
+        count++;
+      }
+      final streamQuery = _streamQueries[key];
+      if (streamQuery != null && !streamQuery.isDisposed) {
+        streamQuery.resubscribe();
         count++;
       }
     }
@@ -1019,16 +1133,17 @@ class ZenQueryCache {
 
   /// Remove query from cache
   void removeQuery(Object queryKey) {
-    // Changed to Object
     final normalizedKey = QueryKey.normalize(queryKey);
     _cache[normalizedKey]?.expiryTimer?.cancel();
     _cache.remove(normalizedKey);
     _queries.remove(normalizedKey);
+    _streamQueries.remove(normalizedKey);
     _pendingFetches.remove(normalizedKey);
     _unindexTags(normalizedKey);
-    // Remove from scope tracking if it was a scoped query
     _scopeQueries.forEach((_, keys) => keys.remove(normalizedKey));
     _scopeQueries.removeWhere((_, keys) => keys.isEmpty);
+    _scopeStreamQueries.forEach((_, keys) => keys.remove(normalizedKey));
+    _scopeStreamQueries.removeWhere((_, keys) => keys.isEmpty);
   }
 
   /// Clear all queries and cache
@@ -1038,8 +1153,10 @@ class ZenQueryCache {
     }
     _cache.clear();
     _queries.clear();
+    _streamQueries.clear();
     _pendingFetches.clear();
     _scopeQueries.clear();
+    _scopeStreamQueries.clear();
     _tagIndex.clear();
     _retryWhenOnlineQueue.clear(); // Prevent stale query references after reset
   }
@@ -1075,6 +1192,7 @@ class ZenQueryCache {
 
     return {
       'total_queries': _queries.length,
+      'stream_queries': _streamQueries.length,
       'global_queries': globalQueries,
       'scoped_queries': scopedQueries,
       'active_scopes': _scopeQueries.length,

@@ -8,6 +8,7 @@ import '../di/zen_di.dart';
 import '../query/core/zen_query_cache.dart';
 import '../query/core/zen_query_filter.dart';
 import '../query/logic/zen_query.dart';
+import '../query/logic/zen_stream_query.dart';
 import '../query/queue/zen_mutation_queue.dart';
 import '../utils/zen_scope_inspector.dart';
 
@@ -91,6 +92,9 @@ class ZenServiceExtensions {
           for (final query in _findQueriesByKey(queryKey)) {
             query.invalidate();
           }
+          for (final streamQuery in _findStreamQueriesByKey(queryKey)) {
+            streamQuery.resubscribe();
+          }
         }
         return {'success': true};
 
@@ -99,6 +103,9 @@ class ZenServiceExtensions {
         if (queryKey != null) {
           for (final query in _findQueriesByKey(queryKey)) {
             await query.refetch();
+          }
+          for (final streamQuery in _findStreamQueriesByKey(queryKey)) {
+            streamQuery.resubscribe();
           }
         }
         return {'success': true};
@@ -126,11 +133,15 @@ class ZenServiceExtensions {
         final queryKey = parameters['queryKey'];
         if (queryKey != null) {
           final matches = _findQueriesByKey(queryKey);
-          if (matches.isEmpty) {
+          final streamMatches = _findStreamQueriesByKey(queryKey);
+          if (matches.isEmpty && streamMatches.isEmpty) {
             ZenQueryCache.instance.removeQuery(queryKey);
           } else {
             for (final query in matches) {
               ZenQueryCache.instance.removeQuery(query.cacheKey);
+            }
+            for (final streamQuery in streamMatches) {
+              ZenQueryCache.instance.removeQuery(streamQuery.cacheKey);
             }
           }
         }
@@ -219,6 +230,18 @@ class ZenServiceExtensions {
         .toList();
   }
 
+  /// Resolves stream queries by exact cache key or unscoped `queryKey`.
+  static List<ZenStreamQuery> _findStreamQueriesByKey(String queryKey) {
+    final exact = ZenQueryCache.instance.getStreamQuery(queryKey);
+    if (exact != null && !exact.isDisposed) {
+      return [exact];
+    }
+    return ZenQueryCache.instance
+        .getAllStreamQueries()
+        .where((q) => !q.isDisposed && q.queryKey == queryKey)
+        .toList();
+  }
+
   /// Build comprehensive metrics matching `ZenifyMetrics.fromJson`.
   @visibleForTesting
   static Map<String, dynamic> buildMetrics() {
@@ -257,11 +280,51 @@ class ZenServiceExtensions {
     };
   }
 
-  /// Get list of all queries with their metadata matching `QueryCacheData.fromJson`.
+  /// Get list of all queries and stream queries with their metadata matching `QueryCacheData.fromJson`.
   @visibleForTesting
   static List<Map<String, dynamic>> getQueryList() {
-    final queries = ZenQueryCache.instance.getAllQueries();
-    return queries.where((q) => !q.isDisposed).map(queryToMap).toList();
+    final queries = ZenQueryCache.instance
+        .getAllQueries()
+        .where((q) => !q.isDisposed)
+        .map(queryToMap);
+    final streamQueries = ZenQueryCache.instance
+        .getAllStreamQueries()
+        .where((q) => !q.isDisposed)
+        .map(streamQueryToMap);
+    return [...queries, ...streamQueries];
+  }
+
+  /// Convert a [ZenStreamQuery] to a JSON-serializable map matching
+  /// `QueryCacheData.fromJson` in `zenify_devtools_extension`.
+  @visibleForTesting
+  static Map<String, dynamic> streamQueryToMap(ZenStreamQuery query) {
+    String? dataPreview;
+    if (query.hasData && query.data.value != null) {
+      final val = query.data.value;
+      try {
+        dataPreview = val.toString();
+      } catch (_) {
+        dataPreview = '<${val.runtimeType}>';
+      }
+    }
+
+    final timestampMs = query.lastEventTime?.millisecondsSinceEpoch;
+
+    return {
+      'queryKey': query.queryKey,
+      'status': query.status.value.name,
+      'dataTimestamp': timestampMs,
+      'lastFetch': timestampMs,
+      'isStale': false,
+      'isLoading': query.isLoading.value,
+      'hasError': query.hasError,
+      'errorMessage': query.error.value?.toString(),
+      'fetchCount': 0,
+      'scopeId': query.scope?.id,
+      'tags': query.tags,
+      'data': dataPreview,
+      'fetchStatus': 'idle',
+    };
   }
 
   /// Convert a typed [ZenQuery] to a JSON-serializable map matching

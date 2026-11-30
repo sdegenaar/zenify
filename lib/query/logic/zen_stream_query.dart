@@ -9,13 +9,25 @@ import '../../reactive/core/rx_value.dart';
 import '../../workers/zen_workers.dart';
 import '../query.dart';
 
-/// A reactive query wrapper for Streams.
+/// A reactive query wrapper for Streams with [ZenQueryCache] and DevTools visibility.
 class ZenStreamQuery<T> extends ZenController {
+  /// Normalized unique key for this stream query (accepts String, List, or any Object).
   final String queryKey;
+
+  /// Factory returning the stream to subscribe to.
   final Stream<T> Function() streamFn;
+
+  /// Resolved configuration (merged with [ZenQueryClient] defaults).
   final ZenQueryConfig config;
+
+  /// Optional scope - if provided, stream query will be tied to this scope.
   final ZenScope? scope;
+
+  /// Whether to automatically dispose when scope disposes.
   final bool autoDispose;
+
+  /// Tags for group-based invalidation and DevTools filtering.
+  final List<String> tags;
 
   // Reactive State
   final Rx<T?> data;
@@ -23,6 +35,7 @@ class ZenStreamQuery<T> extends ZenController {
   final Rx<ZenQueryStatus> status = Rx<ZenQueryStatus>(ZenQueryStatus.idle);
 
   StreamSubscription<T>? _subscription;
+  DateTime? _lastEventTime;
   bool _isPaused = false;
   bool _isDisposed = false;
   ZenWorker? _statusWorker;
@@ -34,6 +47,13 @@ class ZenStreamQuery<T> extends ZenController {
 
   bool get hasData => data.value != null;
   bool get hasError => error.value != null;
+
+  /// Timestamp of the last received stream event (used by DevTools and cache mirroring).
+  DateTime? get lastEventTime => _lastEventTime;
+
+  /// Cache key under which this stream query and its latest value are registered.
+  String get cacheKey => scope != null ? '${scope!.id}:$queryKey' : queryKey;
+
   @override
   bool get isDisposed => _isDisposed;
 
@@ -55,18 +75,19 @@ class ZenStreamQuery<T> extends ZenController {
   }
 
   ZenStreamQuery({
-    required this.queryKey,
+    required Object queryKey,
     required this.streamFn,
     ZenQueryConfig? config,
     T? initialData,
     this.scope,
     this.autoDispose = true,
     bool autoSubscribe = true,
-  })  : config = _resolveConfig(config),
+    List<String>? tags,
+  })  : queryKey = QueryKey.normalize(queryKey),
+        config = _resolveConfig<T>(config),
+        tags = List.unmodifiable(tags ?? const []),
         data = Rx<T?>(initialData) {
-    // ⭐ AUTOMATIC CHILD CONTROLLER TRACKING
-    // If a parent controller is currently initializing (onInit is running),
-    // automatically register this query with it for automatic disposal
+    // AUTOMATIC CHILD CONTROLLER TRACKING
     if (ZenController.currentParentController != null &&
         !ZenController.currentParentController!.isDisposed) {
       ZenController.currentParentController!.trackController(this);
@@ -74,12 +95,20 @@ class ZenStreamQuery<T> extends ZenController {
 
     if (initialData != null) {
       status.value = ZenQueryStatus.success;
+      _lastEventTime = DateTime.now();
     }
 
     _initReactiveProperties();
 
     if (scope != null) {
       _registerInScope();
+    } else {
+      ZenQueryCache.instance.registerStream(this);
+    }
+
+    if (initialData != null) {
+      ZenQueryCache.instance
+          .updateStreamCache(cacheKey, initialData, _lastEventTime!);
     }
 
     if (autoSubscribe) {
@@ -90,7 +119,6 @@ class ZenStreamQuery<T> extends ZenController {
   }
 
   void _initReactiveProperties() {
-    // Keep track of this worker to dispose it later
     _statusWorker = ZenWorkers.ever(status, (s) {
       if (!_isDisposed) {
         _isLoadingNotifier?.value = s == ZenQueryStatus.loading;
@@ -99,6 +127,7 @@ class ZenStreamQuery<T> extends ZenController {
   }
 
   void _registerInScope() {
+    ZenQueryCache.instance.registerScopedStream(this, cacheKey, scope!.id);
     if (autoDispose) {
       scope!.registerDisposer(() {
         if (!_isDisposed) {
@@ -109,7 +138,7 @@ class ZenStreamQuery<T> extends ZenController {
   }
 
   void subscribe() {
-    if (_subscription != null) return;
+    if (_subscription != null || _isDisposed) return;
 
     if (!hasData) {
       status.value = ZenQueryStatus.loading;
@@ -121,9 +150,12 @@ class ZenStreamQuery<T> extends ZenController {
       _subscription = stream.listen(
         (event) {
           if (_isDisposed) return;
+          _lastEventTime = DateTime.now();
           data.value = event;
           status.value = ZenQueryStatus.success;
           error.value = null;
+          ZenQueryCache.instance
+              .updateStreamCache(cacheKey, event, _lastEventTime!);
         },
         onError: (err, stack) {
           if (_isDisposed) return;
@@ -144,12 +176,20 @@ class ZenStreamQuery<T> extends ZenController {
   void unsubscribe() {
     _subscription?.cancel();
     _subscription = null;
+    _isPaused = false;
   }
 
-  /// Pause the stream subscription
+  /// Cancel the current subscription (if any) and re-subscribe to [streamFn].
   ///
-  /// Stops receiving events from the stream without unsubscribing.
-  /// Call [resume] to continue receiving events.
+  /// Triggered automatically when this stream query is invalidated via
+  /// [ZenQueryCache.invalidateQuery] or [ZenQueryCache.invalidateQueries].
+  void resubscribe() {
+    if (_isDisposed) return;
+    unsubscribe();
+    subscribe();
+  }
+
+  /// Pause the stream subscription without unsubscribing.
   void pause() {
     if (_isPaused || _subscription == null) return;
     _subscription!.pause();
@@ -157,9 +197,7 @@ class ZenStreamQuery<T> extends ZenController {
     ZenLogger.logDebug('Stream paused: $queryKey');
   }
 
-  /// Resume the stream subscription
-  ///
-  /// Continues receiving events from the stream after being paused.
+  /// Resume the paused stream subscription.
   void resume() {
     if (!_isPaused || _subscription == null) return;
     _subscription!.resume();
@@ -168,26 +206,21 @@ class ZenStreamQuery<T> extends ZenController {
   }
 
   void _handleLifecycleChange(AppLifecycleState state) {
-    // Only auto-pause if configured (opt-in, like ZenQuery)
     if (!config.autoPauseOnBackground) {
-      // Still propagate to ZenController lifecycle for logging
       _propagateLifecycleToController(state);
       return;
     }
 
-    // Auto-pause on background states
     if (state != AppLifecycleState.resumed) {
       pause();
     } else {
       resume();
     }
 
-    // Propagate to ZenController lifecycle
     _propagateLifecycleToController(state);
   }
 
   void _propagateLifecycleToController(AppLifecycleState state) {
-    // Ensure logging and worker management works
     switch (state) {
       case AppLifecycleState.resumed:
         onResume();
@@ -210,9 +243,12 @@ class ZenStreamQuery<T> extends ZenController {
   }
 
   void setData(T newData) {
+    _lastEventTime = DateTime.now();
     data.value = newData;
     status.value = ZenQueryStatus.success;
     error.value = null;
+    ZenQueryCache.instance
+        .updateStreamCache(cacheKey, newData, _lastEventTime!);
   }
 
   @override
@@ -222,9 +258,10 @@ class ZenStreamQuery<T> extends ZenController {
 
     ZenLifecycleManager.instance
         .removeLifecycleListener(_handleLifecycleChange);
+    ZenQueryCache.instance.unregisterStream(cacheKey);
 
     unsubscribe();
-    _statusWorker?.dispose(); // Dispose worker explicitly
+    _statusWorker?.dispose();
 
     data.dispose();
     error.dispose();

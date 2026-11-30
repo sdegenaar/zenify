@@ -514,6 +514,14 @@ class ZenQuery<T> extends ZenController {
     }
   }
 
+  /// Calculate retry delay with exponential backoff and optional jitter.
+  ///
+  /// Exposed as `@protected` so subclasses (such as [ZenInfiniteQuery]) reuse
+  /// identical backoff, jitter, and `retryDelayFn` semantics.
+  @protected
+  Duration calculateRetryDelay(int attempt, Object currentError) =>
+      _calculateRetryDelay(attempt, currentError);
+
   /// Calculate retry delay with exponential backoff and optional jitter
   ///
   /// If `config.retryDelayFn` is provided, it will be used instead of the

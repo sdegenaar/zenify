@@ -1,3 +1,23 @@
+## [2.5.0]
+
+### Highlights & Upgrade Notes
+- **Explicit Auto-Tracked Controller Factories:** `ZenController` now provides `obsComputed()`, `query()`, `infiniteQuery()`, `streamQuery()`, and `mutation()` — guaranteeing automatic disposal even for `late final` fields first accessed during `build()`.
+- **`Rx.batch()` & Lazy Glitch-Free `RxComputed`:** Multi-observable writes inside `Rx.batch(() { ... })` coalesce into a single notification/rebuild flush; unread `RxComputed` values skip recomputation until accessed, and diamond dependency graphs evaluate glitch-free once.
+- **True Partial-Override `ZenQueryClient` Config:** `ZenQueryConfig` now tracks explicitly set fields internally while keeping all public getters non-nullable, so passing `const ZenQueryConfig(persist: true)` on a query preserves `ZenQueryClient` defaults (`staleTime`, `retryCount`, `networkMode`, etc.) instead of overwriting them.
+- **`ZenMutationStatus.queued`:** Offline-queued mutations now transition to `ZenMutationStatus.queued` (`mutation.isQueued == true`) instead of `idle`. *Upgrade note:* exhaustive `switch (mutation.status.value)` statements should add a `ZenMutationStatus.queued` branch (`mutation.when()` stays backwards-compatible with an optional `queued:` callback defaulting to `idle()`).
+
+### Added
+- **Controller Factories:** `ZenController.obsComputed()` + `trackComputed()` and `ZenControllerQueryExtension` (`query`, `infiniteQuery`, `streamQuery`, `mutation`).
+- **Reactive Batching:** `Rx.batch<T>()` and `Rx.isBatching` with nested batch support and round-trip no-op suppression.
+- **Offline Dead-Letter Queue:** `ZenMutationQueue.configure(maxRetries: 3, shouldRetry:, onDeadLetter:)` with persisted `deadLetterJobs`, `deadLetterCount`, `retryDeadLetter(id)`, and `clearDeadLetters()`, plus `ZenMutationJob.copyWith()`.
+- **Reactive Per-Key Mutation Status:** `ZenMutation.isMutatingKey(key)` and `ZenMutation.activeMutationsForKey(key)` are now fine-grained reactive inside `ZenObserver` and `computed()`.
+- **Stream & Infinite Query Parity:**
+  - `ZenStreamQuery` now accepts `Object queryKey` (e.g. `['chat', roomId]`) + `tags`, mirrors live events into `ZenQueryCache`, resubscribes on invalidation, cleans up on `clearScope()`, and appears in DevTools `ext.zenify.getQueries`.
+  - `ZenInfiniteQuery` now forwards `tags` and `enabled`, honors `networkMode`, `retryCount`, backoff delays, and `fetchStatus` on `fetchNextPage()` / `fetchPreviousPage()`, and preserves existing pages & cursors when `fetch(force: true)` fails.
+- **Doc-Snippet Compile Guard:** Added `test/docs/doc_snippets_compile_test.dart` so canonical README/SKILL snippets are verified by CI.
+
+---
+
 ## [2.4.0]
 
 ### Highlights & Breaking-Adjacent Changes

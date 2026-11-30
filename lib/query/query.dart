@@ -21,3 +21,4 @@ export 'logic/zen_stream_query.dart';
 export '../widgets/builders/zen_stream_query_builder.dart';
 export 'queue/zen_mutation_queue.dart';
 export 'queue/zen_mutation_job.dart';
+export 'extensions/zen_controller_query_extension.dart';

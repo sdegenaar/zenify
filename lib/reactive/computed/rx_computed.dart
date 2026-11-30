@@ -1,17 +1,29 @@
 // lib/reactive/computed/rx_computed.dart
 import 'package:flutter/foundation.dart';
+import '../core/rx_batch.dart';
 import '../core/rx_value.dart';
 import '../core/rx_tracking.dart';
 import '../core/rx_error_handling.dart';
 
-/// A computed reactive value that automatically updates when its dependencies change
-class RxComputed<T> extends ValueNotifier<T> {
+/// A computed reactive value that automatically updates when its dependencies change.
+///
+/// Uses push-pull lazy evaluation:
+/// - Unread computeds with no listeners mark themselves dirty and skip
+///   recomputation until [value], [hasError], [lastError], [tryGetValue], or
+///   [valueOr] is read (or a listener attaches).
+/// - Listened computeds evaluate once per [Rx.batch] or diamond dependency graph
+///   and suppress notifications when the derived value is unchanged.
+class RxComputed<T> extends ValueNotifier<T>
+    implements RxBatchableNotifier, RxBatchableComputed {
   final T Function() _computation;
   final Set<ValueNotifier> _dependencies = {};
+  final Set<VoidCallback> _dependentComputeds = {};
   final List<VoidCallback> _disposers = [];
   bool _disposed = false;
   bool _computing = false;
-  RxException? _lastError; // ← Add error tracking
+  bool _dirty = false;
+  bool _suppressSuperNotify = false;
+  RxException? _lastError;
 
   RxComputed._(super.initialValue, this._computation);
 
@@ -43,24 +55,35 @@ class RxComputed<T> extends ValueNotifier<T> {
     instance._lastError = initError;
 
     for (final dep in trackedDeps) {
-      instance._dependencies.add(dep);
-      dep.addListener(instance._onDependencyChanged);
+      instance._subscribeToDep(dep);
     }
 
     return instance;
   }
 
   /// Whether this computed value has been disposed
+  @override
   bool get isDisposed => _disposed;
+
+  /// Whether external listeners (e.g. `ZenObserver`, `ZenWorker`, `addListener`)
+  /// are currently attached.
+  @override
+  bool get hasExternalListeners => hasListeners;
 
   /// Get the dependencies this computed value relies on
   Set<ValueNotifier> get dependencies => Set.unmodifiable(_dependencies);
 
   /// Get the last error that occurred during computation
-  RxException? get lastError => _lastError; // coverage:ignore-line
+  RxException? get lastError {
+    _recomputeIfDirty();
+    return _lastError;
+  }
 
   /// Whether the computed value has an error
-  bool get hasError => _lastError != null;
+  bool get hasError {
+    _recomputeIfDirty();
+    return _lastError != null;
+  }
 
   static (T, Set<ValueNotifier>) _computeAndTrackDependencies<T>(
       T Function() computation) {
@@ -78,10 +101,74 @@ class RxComputed<T> extends ValueNotifier<T> {
     }
   }
 
-  void _onDependencyChanged() {
-    if (_disposed || _computing) return;
+  void _addDependentComputed(VoidCallback callback) {
+    if (_disposed) return;
+    _dependentComputeds.add(callback);
+  }
+
+  void _removeDependentComputed(VoidCallback callback) {
+    _dependentComputeds.remove(callback);
+  }
+
+  void _subscribeToDep(ValueNotifier dep) {
+    if (_dependencies.add(dep)) {
+      if (dep is Rx) {
+        dep.addComputedListener(_markDirty);
+      } else if (dep is RxComputed) {
+        dep._addDependentComputed(_markDirty);
+      } else {
+        dep.addListener(_onExternalNotifierChanged);
+      }
+    }
+  }
+
+  void _unsubscribeFromDep(ValueNotifier dep) {
+    if (dep is Rx) {
+      dep.removeComputedListener(_markDirty);
+    } else if (dep is RxComputed) {
+      dep._removeDependentComputed(_markDirty);
+    } else {
+      try {
+        dep.removeListener(_onExternalNotifierChanged);
+        // coverage:ignore-start
+      } catch (_) {
+        // Ignore if an external ValueNotifier was already disposed
+      }
+      // coverage:ignore-end
+    }
+  }
+
+  void _onExternalNotifierChanged() {
+    RxBatch.run(_markDirty);
+  }
+
+  /// Mark phase: marks this computed dirty without running [_computation] yet,
+  /// propagates dirtiness to downstream computeds, and schedules pull evaluation
+  /// only if external listeners are attached.
+  void _markDirty() {
+    if (_disposed) return;
+    if (!_dirty) {
+      _dirty = true;
+      if (_dependentComputeds.isNotEmpty) {
+        for (final callback in _dependentComputeds.toList()) {
+          callback();
+        }
+      }
+    }
+    if (hasListeners) {
+      RxBatch.scheduleComputed(this);
+    }
+  }
+
+  /// Pull phase: recomputes only if dirty, updating dependency links and
+  /// queuing external listener notification if the value changed.
+  bool _recomputeIfDirty({bool force = false}) {
+    if (_disposed || _computing) return false;
+    if (!_dirty && !force) return false;
 
     _computing = true;
+    _dirty = false;
+    var valueChanged = false;
     try {
       final result = _computeAndTrackDependencies(_computation);
       final newValue = result.$1;
@@ -90,19 +177,26 @@ class RxComputed<T> extends ValueNotifier<T> {
       // Clear any previous error
       _lastError = null;
 
-      // Remove old listeners
-      for (final dep in _dependencies) {
-        dep.removeListener(_onDependencyChanged);
+      // Diff dependency subscriptions
+      for (final oldDep in _dependencies.toList()) {
+        if (!newDeps.contains(oldDep)) {
+          _unsubscribeFromDep(oldDep);
+          _dependencies.remove(oldDep);
+        }
       }
-      _dependencies.clear();
-
-      // Add new dependencies
       for (final dep in newDeps) {
-        _dependencies.add(dep);
-        dep.addListener(_onDependencyChanged);
+        _subscribeToDep(dep);
       }
 
-      super.value = newValue;
+      if (super.value != newValue) {
+        valueChanged = true;
+        _suppressSuperNotify = true;
+        try {
+          super.value = newValue;
+        } finally {
+          _suppressSuperNotify = false;
+        }
+      }
     } catch (e, stack) {
       _lastError = RxException.withTimestamp(
         'Error in computed value update',
@@ -117,16 +211,51 @@ class RxComputed<T> extends ValueNotifier<T> {
     } finally {
       _computing = false;
     }
+
+    if (valueChanged && hasListeners) {
+      RxBatch.scheduleNotifier(this);
+    }
+    return valueChanged;
+  }
+
+  @override
+  void flushComputedIfDirty() {
+    _recomputeIfDirty();
+  }
+
+  @override
+  void flushBatchNotification() {
+    if (!_disposed) {
+      super.notifyListeners();
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    if (_suppressSuperNotify || _disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
+  void addListener(VoidCallback listener) {
+    // Sync stale cached value before attaching the first listener so future
+    // `super.value != newValue` comparisons always have a fresh baseline.
+    if (!hasListeners && _dirty) {
+      _recomputeIfDirty();
+    }
+    super.addListener(listener);
   }
 
   @override
   T get value {
     RxTracking.track(this);
+    _recomputeIfDirty();
     return super.value;
   }
 
   /// Get value with error handling
   RxResult<T> tryGetValue() {
+    _recomputeIfDirty();
     if (_lastError != null) {
       return RxResult.failure(_lastError!);
     }
@@ -135,6 +264,7 @@ class RxComputed<T> extends ValueNotifier<T> {
 
   /// Get value or fallback if there's an error
   T valueOr(T fallback) {
+    _recomputeIfDirty();
     if (_lastError != null) {
       return fallback;
     }
@@ -147,9 +277,17 @@ class RxComputed<T> extends ValueNotifier<T> {
         'Cannot set value of computed reactive. Use dependencies instead.');
   }
 
-  /// Force recomputation of the value
+  /// Force recomputation of the value immediately.
   void refresh() {
-    _onDependencyChanged();
+    if (_disposed) return;
+    RxBatch.run(() {
+      final changed = _recomputeIfDirty(force: true);
+      if (changed && _dependentComputeds.isNotEmpty) {
+        for (final callback in _dependentComputeds.toList()) {
+          callback();
+        }
+      }
+    });
   }
 
   /// Register a callback invoked when this computed value is disposed.
@@ -162,6 +300,7 @@ class RxComputed<T> extends ValueNotifier<T> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _dirty = false;
 
     for (final disposer in _disposers) {
       disposer();
@@ -169,16 +308,17 @@ class RxComputed<T> extends ValueNotifier<T> {
     _disposers.clear();
 
     for (final dep in _dependencies) {
-      dep.removeListener(_onDependencyChanged);
+      _unsubscribeFromDep(dep);
     }
     _dependencies.clear();
+    _dependentComputeds.clear();
 
     super.dispose();
   }
 
   @override
   String toString() =>
-      'RxComputed<$T>(${super.value}, deps: ${_dependencies.length}, disposed: $_disposed, hasError: $hasError)';
+      'RxComputed<$T>(${super.value}, deps: ${_dependencies.length}, disposed: $_disposed, hasError: ${_lastError != null})';
 }
 
 // Rest of the file remains the same...

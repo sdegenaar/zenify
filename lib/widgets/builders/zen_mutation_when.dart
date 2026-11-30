@@ -33,11 +33,13 @@ extension ZenMutationWhenExtension<TData, TVariables>
   /// - [loading]: shown while the mutation is running (defaults to [idle])
   /// - [success]: shown after a successful mutation (defaults to [idle])
   /// - [error]: shown after a failed mutation (defaults to [idle])
+  /// - [queued]: shown when queued offline awaiting replay (defaults to [idle])
   Widget when({
     required Widget Function() idle,
     Widget Function()? loading,
     Widget Function(TData data)? success,
     Widget Function(Object error)? error,
+    Widget Function()? queued,
   }) {
     return AnimatedBuilder(
       animation: Listenable.merge([status, data, this.error]),
@@ -55,6 +57,8 @@ extension ZenMutationWhenExtension<TData, TVariables>
           case ZenMutationStatus.error:
             final err = this.error.value;
             return err != null ? (error?.call(err) ?? idle()) : idle();
+          case ZenMutationStatus.queued:
+            return queued?.call() ?? idle();
           case ZenMutationStatus.idle:
             return idle();
         }

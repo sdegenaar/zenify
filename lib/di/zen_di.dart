@@ -10,6 +10,7 @@ import '../query/core/zen_query_cache.dart';
 import '../query/core/zen_query_filter.dart';
 import '../query/logic/zen_query.dart';
 import '../query/logic/zen_mutation.dart';
+import '../reactive/core/rx_batch.dart';
 import '../reactive/core/rx_value.dart';
 import '../reactive/utils/rx_timing.dart';
 import '../testing/zen_test_mode.dart';
@@ -270,6 +271,7 @@ class Zen {
   static void reset() {
     ZenModuleRegistry.clear();
     ZenReactiveSystem.instance.clearListeners();
+    RxBatch.reset();
     RxTimingUtils.clearAllTimingData();
     _lifecycleManager.dispose();
     ZenQueryCache.instance.reset();

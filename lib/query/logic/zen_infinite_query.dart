@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:zenify/query/core/zen_cancel_token.dart';
+import '../../core/zen_logger.dart';
 import '../../reactive/core/rx_value.dart';
 import 'zen_query.dart';
 import '../core/zen_query_cache.dart';
@@ -33,10 +34,6 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
   /// - `N > 0` — when a new page is fetched and the total exceeds N, the oldest
   ///   page is evicted. For [fetchNextPage] the first (oldest) page is dropped;
   ///   for [fetchPreviousPage] the last page is dropped.
-  ///
-  /// Cursors are recalculated after every eviction so bidirectional refetching
-  /// continues to work correctly. Must be a positive integer — passing `0`
-  /// will throw an [AssertionError] in debug mode.
   final int? maxPages;
 
   // Tracks if we are currently fetching the next page
@@ -63,6 +60,12 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
   /// Token for the current "previous page" fetch
   ZenCancelToken? _previousPageCancelToken;
 
+  /// Active retry timers for page fetches (cancelled on cancel/dispose/refresh)
+  Timer? _nextPageRetryTimer;
+  Completer<void>? _nextPageRetryCompleter;
+  Timer? _previousPageRetryTimer;
+  Completer<void>? _previousPageRetryCompleter;
+
   ZenInfiniteQuery({
     required super.queryKey,
     required this.infiniteFetcher,
@@ -74,6 +77,8 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
     List<T>? initialData,
     super.scope,
     super.autoDispose,
+    super.enabled,
+    super.tags,
   })  : assert(maxPages == null || maxPages > 0,
             'maxPages must be null (unlimited) or a positive integer. Use null to keep all pages.'),
         _nextPageParam = initialPageParam,
@@ -103,145 +108,200 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
 
   /// Fetch the next page of data.
   ///
-  /// If already fetching or no next page exists, this does nothing.
-  Future<void> fetchNextPage() async {
-    if (isFetchingNextPage.value || !hasNextPage.value || isDisposed) {
+  /// Respects `config.networkMode`, `config.retryCount`, backoff delays, and
+  /// `fetchStatus`. If already fetching or no next page exists, does nothing.
+  Future<void> fetchNextPage() => _fetchPage(isNext: true);
+
+  /// Fetch the previous page of data.
+  ///
+  /// Respects `config.networkMode`, `config.retryCount`, backoff delays, and
+  /// `fetchStatus`. If already fetching or no previous page exists, does nothing.
+  Future<void> fetchPreviousPage() => _fetchPage(isNext: false);
+
+  Future<void> _fetchPage({required bool isNext}) async {
+    final flag = isNext ? isFetchingNextPage : isFetchingPreviousPage;
+    final hasMore = isNext ? hasNextPage : hasPreviousPage;
+    if (flag.value || !hasMore.value || isDisposed) {
       return;
     }
 
-    isFetchingNextPage.value = true;
-    update(); // Update UI to show loading footer
+    // Respect networkMode when offline
+    if (!ZenQueryCache.instance.isOnline &&
+        config.networkMode != NetworkMode.always) {
+      fetchStatus.value = ZenQueryFetchStatus.paused;
+      update();
+      return;
+    }
 
-    // Create token for this specific operation
-    _nextPageCancelToken?.cancel('New next page fetch started');
-    final token = ZenCancelToken('Fetching next page');
-    _nextPageCancelToken = token;
+    flag.value = true;
+    fetchStatus.value = ZenQueryFetchStatus.fetching;
+    update();
+
+    final param = isNext ? _nextPageParam : _previousPageParam;
+    final label = isNext ? 'next' : 'previous';
+    _cancelPageRequest(isNext: isNext, reason: 'New $label page fetch started');
+    final token = ZenCancelToken('Fetching $label page');
+    if (isNext) {
+      _nextPageCancelToken = token;
+    } else {
+      _previousPageCancelToken = token;
+    }
 
     ZenQuery.activeFetches.value++;
+    var pausedOffline = false;
     try {
-      // 1. Fetch the new page using the stored param
-      final newPage = await infiniteFetcher(_nextPageParam, token);
+      int retryAttempt = 0;
+      late T newPage;
+
+      while (true) {
+        try {
+          newPage = await infiniteFetcher(param, token);
+          break;
+        } catch (e) {
+          if (isDisposed || token.isCancelled) return;
+
+          if (!ZenQueryCache.instance.isOnline &&
+              config.networkMode != NetworkMode.always) {
+            pausedOffline = true;
+            fetchStatus.value = ZenQueryFetchStatus.paused;
+            return;
+          }
+
+          if (retryAttempt >= config.retryCount) {
+            rethrow;
+          }
+
+          retryAttempt++;
+          ZenLogger.logDebug(
+              'Infinite query $queryKey ($label page) failed, retrying ($retryAttempt/${config.retryCount})');
+          final delay = calculateRetryDelay(retryAttempt, e);
+          await _pageCancellableDelay(isNext: isNext, delay: delay);
+          if (isDisposed || token.isCancelled) return;
+        }
+      }
 
       if (isDisposed || token.isCancelled) return;
 
-      // 2. Append to existing pages
       final currentPages = data.value ?? [];
-      var allPages = [...currentPages, newPage];
+      var allPages =
+          isNext ? [...currentPages, newPage] : [newPage, ...currentPages];
 
       if (maxPages != null && maxPages! > 0 && allPages.length > maxPages!) {
-        allPages = allPages.sublist(allPages.length - maxPages!);
+        allPages = isNext
+            ? allPages.sublist(allPages.length - maxPages!)
+            : allPages.sublist(0, maxPages!);
       }
 
-      // 3. Update the reactive data
       _updateDataAndCache(allPages);
-
-      // 4. Calculate the cursors for the next/prev fetches
       _updateParams(allPages);
 
-      // 5. Ensure status is success
       if (status.value != ZenQueryStatus.success) {
         status.value = ZenQueryStatus.success; // coverage:ignore-line
       }
 
-      // Clear any previous errors since this succeeded
       error.value = null;
     } catch (e) {
       _handleFetchError(e, token);
     } finally {
       ZenQuery.activeFetches.value--;
       if (!isDisposed) {
-        isFetchingNextPage.value = false;
-        if (_nextPageCancelToken == token) {
+        flag.value = false;
+        if (isNext && _nextPageCancelToken == token) {
           _nextPageCancelToken = null;
+        } else if (!isNext && _previousPageCancelToken == token) {
+          _previousPageCancelToken = null;
+        }
+        if (!pausedOffline &&
+            !isFetchingNextPage.value &&
+            !isFetchingPreviousPage.value) {
+          fetchStatus.value = ZenQueryFetchStatus.idle;
         }
         update();
       }
     }
   }
 
-  /// Fetch the previous page of data.
-  Future<void> fetchPreviousPage() async {
-    if (isFetchingPreviousPage.value || !hasPreviousPage.value || isDisposed) {
-      return;
+  Future<void> _pageCancellableDelay({
+    required bool isNext,
+    required Duration delay,
+  }) {
+    _cancelPageRetryTimer(isNext: isNext);
+    final completer = Completer<void>();
+    final timer = Timer(delay, () {
+      if (isNext) {
+        _nextPageRetryTimer = null;
+      } else {
+        _previousPageRetryTimer = null;
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    if (isNext) {
+      _nextPageRetryCompleter = completer;
+      _nextPageRetryTimer = timer;
+    } else {
+      _previousPageRetryCompleter = completer;
+      _previousPageRetryTimer = timer;
     }
+    return completer.future;
+  }
 
-    isFetchingPreviousPage.value = true;
-    update();
-
-    _previousPageCancelToken?.cancel('New previous page fetch started');
-    final token = ZenCancelToken('Fetching previous page');
-    _previousPageCancelToken = token;
-
-    ZenQuery.activeFetches.value++;
-    try {
-      final newPage = await infiniteFetcher(_previousPageParam, token);
-
-      if (isDisposed || token.isCancelled) return;
-
-      final currentPages = data.value ?? [];
-      var allPages = [newPage, ...currentPages];
-
-      if (maxPages != null && maxPages! > 0 && allPages.length > maxPages!) {
-        allPages = allPages.sublist(0, maxPages!);
+  void _cancelPageRetryTimer({required bool isNext}) {
+    if (isNext) {
+      _nextPageRetryTimer?.cancel();
+      _nextPageRetryTimer = null;
+      if (_nextPageRetryCompleter != null &&
+          !_nextPageRetryCompleter!.isCompleted) {
+        _nextPageRetryCompleter!.complete();
       }
-
-      _updateDataAndCache(allPages);
-
-      // Calculate params again
-      _updateParams(allPages);
-
-      error.value = null;
-    } catch (e) {
-      _handleFetchError(e, token);
-    } finally {
-      ZenQuery.activeFetches.value--;
-      if (!isDisposed) {
-        isFetchingPreviousPage.value = false;
-        if (_previousPageCancelToken == token) {
-          _previousPageCancelToken = null;
-        }
-        update();
+      _nextPageRetryCompleter = null;
+    } else {
+      _previousPageRetryTimer?.cancel();
+      _previousPageRetryTimer = null;
+      if (_previousPageRetryCompleter != null &&
+          !_previousPageRetryCompleter!.isCompleted) {
+        _previousPageRetryCompleter!.complete();
       }
+      _previousPageRetryCompleter = null;
+    }
+  }
+
+  void _cancelPageRequest({required bool isNext, required String reason}) {
+    _cancelPageRetryTimer(isNext: isNext);
+    if (isNext) {
+      _nextPageCancelToken?.cancel(reason);
+      _nextPageCancelToken = null;
+    } else {
+      _previousPageCancelToken?.cancel(reason);
+      _previousPageCancelToken = null;
     }
   }
 
   void _updateDataAndCache(List<T> allPages) {
-    // We use setData to ensure timestamps are updated in the cache
     data.value = allPages;
-    // Manually update cache entry since we modified data outside standard fetch()
     ZenQueryCache.instance.updateCache(cacheKey, allPages, DateTime.now());
   }
 
   void _handleFetchError(Object e, ZenCancelToken token) {
     if (!isDisposed && !token.isCancelled) {
-      // We generally set the error state but keep the old data
       error.value = e;
-      // Note: We do NOT set status to ZenQueryStatus.error because
-      // we still have valid pages displayed.
     }
   }
 
   @override
   Future<List<T>> fetch({bool force = false}) async {
-    // When performing a full refresh (force=true), we reset the pagination state
+    // Cancel in-flight pagination fetches on full refresh, but defer cursor reset
+    // until super.fetch succeeds so a failed refresh preserves existing pagination state.
     if (force) {
-      _nextPageParam = initialPageParam;
-      _previousPageParam = null; // Reset previous
-      hasNextPage.value = true;
-      hasPreviousPage.value = false;
+      _cancelPageRequest(isNext: true, reason: 'Full refresh triggered');
+      _cancelPageRequest(isNext: false, reason: 'Full refresh triggered');
       isFetchingNextPage.value = false;
       isFetchingPreviousPage.value = false;
-
-      // Cancel any ongoing "next/prev page" fetch
-      _nextPageCancelToken?.cancel('Full refresh triggered');
-      _nextPageCancelToken = null;
-      _previousPageCancelToken?.cancel('Full refresh triggered');
-      _previousPageCancelToken = null;
     }
 
     final result = await super.fetch(force: force);
 
-    // After the initial page loads, calculate cursors
     if (!isDisposed && result.isNotEmpty) {
       _updateParams(result);
     }
@@ -252,12 +312,10 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
   void _updateParams(List<T> pages) {
     if (pages.isEmpty) return;
 
-    // Update next param
     final nextParam = getNextPageParam(pages.last, pages);
     _nextPageParam = nextParam;
     hasNextPage.value = nextParam != null;
 
-    // Update previous param
     if (getPreviousPageParam != null) {
       final prevParam = getPreviousPageParam!(pages.first, pages);
       _previousPageParam = prevParam;
@@ -266,9 +324,35 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
   }
 
   @override
+  void cancel([String reason = 'Query cancelled']) {
+    _cancelPageRequest(isNext: true, reason: reason);
+    _cancelPageRequest(isNext: false, reason: reason);
+    if (!isDisposed) {
+      isFetchingNextPage.value = false;
+      isFetchingPreviousPage.value = false;
+    }
+    super.cancel(reason);
+  }
+
+  @override
+  void reset() {
+    _cancelPageRequest(isNext: true, reason: 'Query reset');
+    _cancelPageRequest(isNext: false, reason: 'Query reset');
+    if (!isDisposed) {
+      _nextPageParam = initialPageParam;
+      _previousPageParam = initialPageParam;
+      hasNextPage.value = true;
+      hasPreviousPage.value = false;
+      isFetchingNextPage.value = false;
+      isFetchingPreviousPage.value = false;
+    }
+    super.reset();
+  }
+
+  @override
   void onClose() {
-    _nextPageCancelToken?.cancel('Query disposed');
-    _previousPageCancelToken?.cancel('Query disposed');
+    _cancelPageRequest(isNext: true, reason: 'Query disposed');
+    _cancelPageRequest(isNext: false, reason: 'Query disposed');
     isFetchingNextPage.dispose();
     isFetchingPreviousPage.dispose();
     hasNextPage.dispose();

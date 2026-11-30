@@ -52,7 +52,8 @@ void main() {
       expect(result, isNull);
       expect(m.isLoading.value, isFalse);
       expect(m.error.value, isNull);
-      expect(m.status.value, ZenMutationStatus.idle);
+      expect(m.status.value, ZenMutationStatus.queued);
+      expect(m.isQueued, isTrue);
       expect(ZenMutationQueue.instance.pendingCount, 1);
 
       m.dispose();

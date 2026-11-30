@@ -3,11 +3,11 @@ name: zenify-mastery
 description: Comprehensive guide for Zenify state management framework (V2+). Trigger this when working on Flutter apps using Zenify for dependency injection, reactive state (.obs), ZenQuery (caching/offline), controllers, or route-bound modules.
 ---
 
-# Zenify (V2.4+) Mastery Skill
+# Zenify (V2.5+) Mastery Skill
 
 Zenify is a tree-scoped Flutter state management framework combining hierarchical DI, fine-grained reactivity, and server-state management (`ZenQuery`). Zero third-party dependencies. Zero `material.dart` dependency (pure `widgets.dart`). Zero code generation. All lifecycle disposal is automatic.
 
-> **2,225 tests · 0 failures · 100% coverage** as of `v2.4.0`.
+> **2,257 tests · 0 failures · 100% coverage** as of `v2.5.0`.
 >
 > For deep dives, see the **[Reference Docs](#deep-dive-references)** at the bottom.
 
@@ -139,8 +139,14 @@ final items = <String>[].obs();        // RxList — mutating methods auto-notif
 final map = <String, dynamic>{}.obs(); // RxMap
 final tags = <String>{}.obs();         // RxSet
 
-// Computed — auto-tracks deps, stack-safe inside nested ZenObservers
-late final greeting = computed(() => 'Hello, ${name.value}!');
+// Computed — lazy & glitch-free; use `obsComputed()` inside ZenController for auto-disposal
+late final greeting = obsComputed(() => 'Hello, ${name.value}!');
+
+// Atomic multi-Rx updates — coalesces into a single rebuild / computed evaluation
+Rx.batch(() {
+  firstName.value = 'Ada';
+  lastName.value = 'Lovelace';
+});
 
 // Observe in UI — wrap MINIMAL subtree
 ZenObserver(() => Text('Count: ${controller.count.value}'))
@@ -214,8 +220,9 @@ condition(query, (val) => val.length > 2, (val) => search(val));
 ## 7. ZenQuery, Mutations, Pagination & Streams
 
 ```dart
-// Define — in a controller (auto-tracked when created inside onInit)
-late final userQuery = ZenQuery<User>(
+// Define — inside a controller using explicit auto-tracked factories
+// (safe in `late final` fields — auto-disposes with controller even when first read in build())
+late final userQuery = query<User>(
   queryKey: ['user', 'current'],
   fetcher: (token) async {
     final ct = CancelToken();          // e.g. Dio's CancelToken
@@ -226,11 +233,13 @@ late final userQuery = ZenQuery<User>(
     staleTime: Duration(minutes: 5),
     cacheTime: Duration(hours: 1),
     retryCount: 3,
-    persist: true,                     // requires ZenStorage registered
+    persist: true,                     // partial override preserves ZenQueryClient defaults!
     enableBackgroundRefetch: true,
   ),
   tags: ['user', 'profile'],
 );
+
+// Also available on ZenController: infiniteQuery(), streamQuery(), mutation(), obsComputed()
 
 // Consume — .when() shorthand (cleanest)
 controller.userQuery.when(
@@ -248,7 +257,7 @@ ZenQueryConsumer<User>(
   data: (user) => Text(user.name),
 );
 
-// Invalidate — pass the exact same key shape (or a ZenQueryFilter)
+// Invalidate — pass the exact same key shape (or a ZenQueryFilter; also resubscribes ZenStreamQuery)
 Zen.queryCache.invalidateQuery(['user', 'current']);
 Zen.invalidateQueries(const ZenQueryFilter(tags: ['user']));
 
@@ -258,22 +267,32 @@ final addPost = ZenMutation.listPut<Post>(
   mutationFn: (post) => api.createPost(post),
 );
 
-// Void mutations work cleanly with .when()
-final deletePost = ZenMutation<void, String>(
+// Void mutations & offline queued state work cleanly with .when()
+late final deletePost = mutation<void, String>(
+  mutationKey: 'post:delete',
   mutationFn: (id) => api.deletePost(id),
 );
 deletePost.when(
   idle: () => const Text('Delete'),
   loading: () => const ZenLoadingIndicator(size: 18),
+  queued: () => const Text('Queued offline'),
   success: (_) => const Text('Deleted'),
   error: (e) => Text('Retry: $e'),
 );
 
-// Global reactive status hooks
+// Offline dead-letter queue configuration (default maxRetries: 3)
+ZenMutationQueue.instance.configure(
+  maxRetries: 3,
+  shouldRetry: (error) => error is! ValidationException,
+  onDeadLetter: (job, error) => log('Dead-lettered ${job.mutationKey}: $error'),
+);
+
+// Global & per-key reactive status hooks
 ZenObserver(() => Zen.isFetching ? const Text('Syncing...') : const SizedBox.shrink());
 ZenObserver(() => Zen.isMutating ? const Text('Saving...') : const SizedBox.shrink());
+ZenObserver(() => ZenMutation.isMutatingKey('post:delete') ? const Text('Deleting...') : const SizedBox.shrink());
 
-// Global query defaults via ZenQueryClient
+// Global query defaults via ZenQueryClient (true partial-override merging)
 Zen.put(
   const ZenQueryClient(
     defaultOptions: ZenQueryClientOptions(

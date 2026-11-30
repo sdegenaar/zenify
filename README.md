@@ -231,7 +231,7 @@ flowchart TD
 
 ```yaml
 dependencies:
-  zenify: ^2.4.0
+  zenify: ^2.5.0
 ```
 
 ### 2. Initialize
@@ -337,31 +337,33 @@ ZenQueryConsumer<User>(
 **Path B — Shared (query in controller, multiple widgets read it):**
 ```dart
 class UserController extends ZenController {
-  late final query = ZenQuery<User>(
-    queryKey: 'user:123',
+  // Auto-disposed with controller — even as a `late final` field
+  late final userQuery = query<User>(
+    queryKey: ['user', 123],
     fetcher: (_) => api.getUser(123),
-    config: ZenQueryConfig(staleTime: Duration(minutes: 5)),
+    config: const ZenQueryConfig(staleTime: Duration(minutes: 5)),
   );
 }
 
 ZenQueryBuilder<User>(
-  query: controller.query,
+  query: controller.userQuery,
   builder: (context, user) => UserProfile(user),
-  loading: () => const CircularProgressIndicator(),
+  loading: () => const ZenLoadingIndicator(),
   error: (error, retry) => ErrorView(error, onRetry: retry),
 );
 ```
 
 **What you get for free:**
-- ✅ Automatic caching with configurable staleness
+- ✅ Automatic caching with true partial-override `ZenQueryClient` defaults
 - ✅ Smart deduplication (same key = one request)
 - ✅ Background refetch on focus/reconnect
 - ✅ Stale-while-revalidate
-- ✅ Optimistic updates with rollback
-- ✅ Infinite scroll pagination with `maxPages` memory bounds
-- ✅ Real-time streams support
+- ✅ Optimistic updates with rollback, `ZenMutationStatus.queued`, and dead-letter offline queue
+- ✅ Infinite scroll pagination with `maxPages` bounds, retry, and offline pause
+- ✅ Real-time `ZenStreamQuery` with `Object` keys, cache mirroring & DevTools visibility
 - ✅ Tag & wildcard group invalidation
-- ✅ `Zen.isFetching` & `Zen.isMutating` global reactive status hooks
+- ✅ `Rx.batch()` + lazy, glitch-free `RxComputed` + `obsComputed()`
+- ✅ `Zen.isFetching`, `Zen.isMutating` & reactive `ZenMutation.isMutatingKey(key)` hooks
 - ✅ `ZenQueryFilter` — declarative batch ops (`setQueriesData`, `cancelQueries`, `resetQueries`, `removeQueries`, `invalidateQueries`, `refetchQueries`)
 
 [See ZenQuery Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/zen_query_guide.md)

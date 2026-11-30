@@ -313,18 +313,28 @@ class UserController extends ZenController {
   }
 }
 ```
-### **Using RxComputed** (If Available)
-``` dart
+### **Using `RxComputed` & `obsComputed()`**
+`RxComputed` uses push-pull lazy evaluation: unread computeds skip recomputation until accessed, and diamond dependency graphs evaluate glitch-free once. Inside a `ZenController`, prefer `obsComputed()` so the computed value is automatically disposed with the controller:
+```dart
 class ShoppingController extends ZenController {
   final items = <CartItem>[].obs();
   final discount = 0.0.obs();
-  
-  // Computed total that updates when items or discount changes
-  late final total = RxComputed<double>(() {
-    final subtotal = items.fold(0.0, (sum, item) => sum + item.price);
+
+  // Auto-disposed with ShoppingController; lazy & glitch-free
+  late final total = obsComputed<double>(() {
+    final subtotal = items.value.fold(0.0, (sum, item) => sum + item.price);
     return subtotal * (1 - discount.value);
   });
 }
+```
+
+### **Batching Updates with `Rx.batch()`**
+When updating multiple reactive values together, wrap writes in `Rx.batch()` so listeners, `RxComputed` evaluations, and `ZenObserver` rebuilds flush once at the end of the outermost batch:
+```dart
+Rx.batch(() {
+  firstName.value = 'Ada';
+  lastName.value = 'Lovelace';
+});
 ```
 ### **Reactive Transformations**
 ``` dart

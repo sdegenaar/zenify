@@ -24,6 +24,18 @@ class ZenMutationJob {
     this.retryCount = 0,
   });
 
+  /// Returns a copy of this job with updated fields (e.g. incremented [retryCount]).
+  ZenMutationJob copyWith({int? retryCount}) {
+    return ZenMutationJob(
+      id: id,
+      mutationKey: mutationKey,
+      action: action,
+      payload: payload,
+      createdAt: createdAt,
+      retryCount: retryCount ?? this.retryCount,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'mutationKey': mutationKey,
