@@ -219,7 +219,14 @@ class ZenScope {
   // LOOKUP METHODS
   //
 
-  /// Find a dependency by type and optional tag (searches hierarchy)
+  /// Find a dependency by type and optional tag (searches hierarchy).
+  ///
+  /// Returns `null` if not found or if this scope is disposed.
+  ///
+  /// Note: In `v3.0.0`, `find<T>()` will align with `Zen.find<T>()` by
+  /// returning non-nullable `T` (throwing [ZenDependencyNotFoundException] when
+  /// missing). Prefer [findOrNull] for nullable lookups and [require] for
+  /// non-nullable lookups to stay forward-compatible.
   T? find<T>({String? tag}) {
     if (_disposed) {
       return null;
@@ -234,6 +241,13 @@ class ZenScope {
     // If not found and we have a parent, look there
     return parent?.find<T>(tag: tag);
   }
+
+  /// Find a dependency by type and optional tag (searches hierarchy), returning
+  /// `null` if not found or if this scope is disposed.
+  ///
+  /// Symmetric with `Zen.findOrNull<T>()`. Prefer this over `find<T>()` for
+  /// nullable lookups so code stays forward-compatible with `v3.0.0`.
+  T? findOrNull<T>({String? tag}) => find<T>(tag: tag);
 
   /// Find a dependency only in this specific scope (not in parents)
   T? findInThisScope<T>({String? tag}) {

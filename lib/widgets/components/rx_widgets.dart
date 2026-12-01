@@ -112,7 +112,9 @@ class _ZenObserverState extends State<ZenObserver> {
 
     if (_trackedValues.isEmpty && !widget.suppressEmptyWarning) {
       ZenLogger.logWarning(// coverage:ignore-line
-          "No tracked values found in ZenObserver widget. Reactivity won't work.");
+          "No tracked Rx values found in ZenObserver — reactivity won't trigger. "
+          'Read an observable (e.g. rx.value) directly inside the builder, or '
+          'pass suppressEmptyWarning: true if the access is intentionally conditional.');
     }
 
     return result;

@@ -254,11 +254,16 @@ class RxComputed<T> extends ValueNotifier<T>
   }
 
   /// Get value with error handling
+  @Deprecated('Use value or valueOr(fallback) with lastError instead. '
+      'Will be removed in v3.0.0.')
+  // ignore: deprecated_member_use_from_same_package
   RxResult<T> tryGetValue() {
     _recomputeIfDirty();
     if (_lastError != null) {
+      // ignore: deprecated_member_use_from_same_package
       return RxResult.failure(_lastError!);
     }
+    // ignore: deprecated_member_use_from_same_package
     return RxResult.success(value);
   }
 

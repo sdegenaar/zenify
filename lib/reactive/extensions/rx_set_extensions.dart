@@ -1,16 +1,21 @@
 // lib/reactive/extensions/rx_set_extensions.dart
+// ignore_for_file: deprecated_member_use_from_same_package
 import '../core/rx_value.dart';
 import '../core/rx_tracking.dart';
 import '../core/rx_error_handling.dart';
-import '../utils/rx_logger.dart';
 
-/// Enhanced reactive set operations with comprehensive error handling
+const _kTryDeprecated =
+    'Use primary RxSet methods with standard Dart try/catch instead. '
+    'Will be removed in v3.0.0.';
+
+/// Reactive set extensions
 extension RxSetExtensions<T> on Rx<Set<T>> {
   // ============================================================================
-  // TRY* METHODS (Explicit error handling)
+  // TRY* METHODS (Deprecated — removed in v3.0.0)
   // ============================================================================
 
   /// Add item with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<bool> tryAdd(T item) {
     return RxResult.tryExecute(() {
       final newSet = Set<T>.from(value);
@@ -21,6 +26,7 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
   }
 
   /// Remove item with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<bool> tryRemove(Object? item) {
     return RxResult.tryExecute(() {
       final newSet = Set<T>.from(value);
@@ -31,6 +37,7 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
   }
 
   /// Clear set with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryClear() {
     return RxResult.tryExecute(() {
       if (value.isNotEmpty) {
@@ -40,6 +47,7 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
   }
 
   /// Add all items with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryAddAll(Iterable<T> elements) {
     return RxResult.tryExecute(() {
       final newSet = Set<T>.from(value);
@@ -50,6 +58,7 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
   }
 
   /// Remove all items with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryRemoveAll(Iterable<Object?> elements) {
     return RxResult.tryExecute(() {
       final newSet = Set<T>.from(value);
@@ -60,6 +69,7 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
   }
 
   /// Remove where with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryRemoveWhere(bool Function(T) test) {
     return RxResult.tryExecute(() {
       final newSet = Set<T>.from(value);
@@ -70,6 +80,7 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
   }
 
   /// Retain where with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryRetainWhere(bool Function(T) test) {
     return RxResult.tryExecute(() {
       final newSet = Set<T>.from(value);
@@ -80,81 +91,62 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
   }
 
   // ============================================================================
-  // CONVENIENCE METHODS (call try* versions internally)
+  // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
 
-  /// Add item (convenience method)
+  /// Add item
   bool add(T item) {
-    final result = tryAdd(item);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Set');
-      return false;
-    }
-    // coverage:ignore-end
-    return result.value;
+    final newSet = Set<T>.from(value);
+    final added = newSet.add(item);
+    if (added) value = newSet;
+    return added;
   }
 
-  /// Remove item (convenience method)
+  /// Remove item
   bool remove(Object? item) {
-    final result = tryRemove(item);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Set');
-      return false;
-    }
-    // coverage:ignore-end
-    return result.value;
+    final newSet = Set<T>.from(value);
+    final removed = newSet.remove(item);
+    if (removed) value = newSet;
+    return removed;
   }
 
-  /// Clear set (convenience method)
+  /// Clear set
   void clear() {
-    final result = tryClear();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Set');
+    if (value.isNotEmpty) {
+      value = <T>{};
     }
-    // coverage:ignore-end
   }
 
-  /// Add all items (convenience method)
+  /// Add all items
   void addAll(Iterable<T> elements) {
-    final result = tryAddAll(elements);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Set');
-    }
-    // coverage:ignore-end
+    final newSet = Set<T>.from(value);
+    final sizeBefore = newSet.length;
+    newSet.addAll(elements);
+    if (sizeBefore != newSet.length) value = newSet;
   }
 
-  /// Remove all items (convenience method)
+  /// Remove all items
   void removeAll(Iterable<Object?> elements) {
-    final result = tryRemoveAll(elements);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Set');
-    }
-    // coverage:ignore-end
+    final newSet = Set<T>.from(value);
+    final sizeBefore = newSet.length;
+    newSet.removeAll(elements);
+    if (sizeBefore != newSet.length) value = newSet;
   }
 
-  /// Remove where (convenience method)
+  /// Remove where
   void removeWhere(bool Function(T) test) {
-    final result = tryRemoveWhere(test);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Set');
-    }
-    // coverage:ignore-end
+    final newSet = Set<T>.from(value);
+    final sizeBefore = newSet.length;
+    newSet.removeWhere(test);
+    if (sizeBefore != newSet.length) value = newSet;
   }
 
-  /// Retain where (convenience method)
+  /// Retain where
   void retainWhere(bool Function(T) test) {
-    final result = tryRetainWhere(test);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Set');
-    }
-    // coverage:ignore-end
+    final newSet = Set<T>.from(value);
+    final sizeBefore = newSet.length;
+    newSet.retainWhere(test);
+    if (sizeBefore != newSet.length) value = newSet;
   }
 
   // ============================================================================
@@ -223,7 +215,8 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
     return value.every(test);
   }
 
-  // Safe element access with error handling
+  // Deprecated safe element access with RxResult wrapper
+  @Deprecated('Use firstOrNull instead. Will be removed in v3.0.0.')
   RxResult<T> get tryFirst {
     return RxResult.tryExecute(() {
       if (value.isEmpty) {
@@ -233,6 +226,7 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
     }, 'get first element from set');
   }
 
+  @Deprecated('Use lastOrNull instead. Will be removed in v3.0.0.')
   RxResult<T> get tryLast {
     return RxResult.tryExecute(() {
       if (value.isEmpty) {
@@ -242,6 +236,7 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
     }, 'get last element from set');
   }
 
+  @Deprecated('Use singleOrNull instead. Will be removed in v3.0.0.')
   RxResult<T> get trySingle {
     return RxResult.tryExecute(() {
       if (value.isEmpty) {

@@ -1,3 +1,29 @@
+## [2.6.0]
+
+### Highlights & Upgrade Notes
+- **Production `ZenStorage` Recipes (Zero-Dependency Persistence):** Documented hardened, copy-paste `ZenStorage` adapters for `SharedPreferencesAsync`, `Drift`, `Hive CE` (`hive_ce_flutter`), and `FlutterSecureStorage` in `doc/offline_guide.md` and `.agents/skills/zenify/SKILL.md`, enforcing the opaque-JSON contract so both `ZenQueryCache` and `ZenMutationQueue` persist cleanly without schema or nested-map cast errors.
+- **Hot-Path `Rx` De-Wrapping (Performance):** Primary `RxList`, `RxMap`, `RxSet`, `RxInt`, `RxDouble`, `RxBool`, `RxString`, and `RxFuture` mutations now execute directly without allocating `RxResult.tryExecute` closures or `RxSuccess` wrappers on every call.
+- **Internal Lean-Out:** Deleted the unexported, unused `ZenReactiveSystem` dead subsystem (~300 lines removed from `lib/di/zen_reactive.dart`).
+- **`v3.0.0` Deprecation Bridge:** Added `ZenScope.findOrNull<T>()` (symmetric with `Zen.findOrNull<T>()`) and `@Deprecated` annotations with migration hints on `ZenConfig.strictMode`, `ZenSubscription`, and legacy `try*` / `RxResult` / `RxLogger` APIs so teams can migrate incrementally ahead of `v3.0.0`.
+
+### Added
+- **`ZenScope.findOrNull<T>({String? tag})`:** Explicit nullable hierarchical dependency lookup on scopes, matching `Zen.findOrNull<T>()` in preparation for `v3.0.0` unifying `scope.find<T>()` to non-nullable `T`.
+- **`RxMapExtensions.updateKey(key, updater, {ifAbsent})`:** Direct non-wrapped replacement for the deprecated `tryUpdate(...)` (named `updateKey` so it does not shadow `Rx.update`).
+- **`RxFuture.setData(T data)`:** Direct non-wrapped replacement for the deprecated `trySetData(data)`.
+
+### Changed
+- **Direct `Rx` Mutation Hot Paths:** De-wrapped `add`, `remove`, `insert`, `insertAll`, `removeAt`, `clear`, `addAll`, `assignAll`, `removeWhere`, `retainWhere`, `sort`, `shuffle`, `replaceRange`, `bulkUpdate`, `increment`, `decrement`, `multiply`, `divide`, `modulo`, `power`, `toggle`, `setTrue`, `setFalse`, `append`, `prepend`, `toUpperCase`, `toLowerCase`, `trim`, `replace`, and `RxFuture.refresh()` from `RxResult` allocations while keeping existing bounds/zero-check error-logging behavior intact.
+- **Actionable `ZenObserver` Warning:** Improved the empty-tracking warning message with a direct fix hint (read `.value` inside the builder or pass `suppressEmptyWarning: true`).
+- **Offline Demo & Dartdocs:** Upgraded `example/lib/demos/06_offline_and_sync/storage.dart` to `SharedPreferencesAsync`, and fixed the `DriftStorage` dartdoc snippets in `lib/query/core/zen_storage.dart` and `lib/storage/storage.dart` (which previously assumed `json['data']`/`json['timestamp']` and crashed `ZenMutationQueue` persistence).
+
+### Deprecated (Scheduled for removal in `v3.0.0`)
+- `ZenConfig.strictMode` and `ZenConfig.configure(strict: ...)` (no-op setting with zero runtime readers).
+- Passing `String` values to `ZenConfig.applyEnvironment()` (use `ZenEnvironment` enum values; logs a deprecation warning).
+- `ZenSubscription` (unused wrapper from the removed internal `ZenReactiveSystem`; use `ZenWorker` or `controller.addDisposer()`).
+- `RxResult`, `RxSuccess`, `RxFailure`, `RxErrorConfig`, `setRxErrorConfig`, `getRxErrorConfig`, `RxErrorHandling`, `RxAsyncErrorHandling`, `RxErrorUtils`, `RxCircuitBreaker`, `RxLogger`, `RxTesting` `RxResult`/`RxErrorConfig` helpers, and all `try*` extension methods across `RxList`, `RxMap`, `RxSet`, `RxInt`, `RxDouble`, `RxBool`, `RxString`, `RxFuture`, and `RxComputed` (use primary methods with standard Dart `try`/`catch`).
+
+---
+
 ## [2.5.0]
 
 ### Highlights & Upgrade Notes

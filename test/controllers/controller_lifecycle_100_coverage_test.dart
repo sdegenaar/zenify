@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 import 'package:zenify/di/zen_lifecycle.dart';
-import 'package:zenify/di/zen_reactive.dart';
 
 class _ThrowingReactive extends Rx<int> {
   _ThrowingReactive(super.initialValue);
@@ -113,35 +112,6 @@ void main() {
 
       // Call methods to verify traversal
       expect(() => manager.dispose(), returnsNormally);
-    });
-
-    test('ZenReactiveSystem safe notification and performance recommendations',
-        () {
-      final reactiveSystem = ZenReactiveSystem.instance;
-
-      // Safe notification with throwing listener
-      final sub = reactiveSystem.listen<String>('test_tag', (val) {
-        throw Exception('Listener exploded');
-      });
-
-      Zen.put<String>('hello', tag: 'test_tag');
-      reactiveSystem.notifyListeners<String>('test_tag');
-
-      // Add 60 listeners to trigger maxListeners recommendation
-      final subs = <ZenSubscription>[];
-      for (int i = 0; i < 55; i++) {
-        subs.add(reactiveSystem.listen<int>('high_tag', (v) {}));
-      }
-
-      final health = reactiveSystem.getHealthStatus();
-      expect(health['recommendations'], isA<List<String>>());
-
-      sub.dispose();
-      for (final s in subs) {
-        s.dispose();
-      }
-      reactiveSystem.clearListeners();
-      Zen.delete<String>(tag: 'test_tag');
     });
   });
 }

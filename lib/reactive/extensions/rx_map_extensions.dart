@@ -1,16 +1,21 @@
 // lib/reactive/extensions/rx_map_extensions.dart
+// ignore_for_file: deprecated_member_use_from_same_package
 import '../core/rx_value.dart';
 import '../core/rx_tracking.dart';
 import '../core/rx_error_handling.dart';
-import '../utils/rx_logger.dart';
 
-/// Enhanced reactive map operations with comprehensive error handling
+const _kTryDeprecated =
+    'Use primary RxMap methods with standard Dart try/catch instead. '
+    'Will be removed in v3.0.0.';
+
+/// Reactive map extensions
 extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   // ============================================================================
-  // TRY* METHODS (Explicit error handling)
+  // TRY* METHODS (Deprecated — removed in v3.0.0)
   // ============================================================================
 
   /// Set key-value with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> trySetKey(K key, V val) {
     return RxResult.tryExecute(() {
       final newMap = Map<K, V>.from(value);
@@ -20,6 +25,7 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   /// Remove key with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<V?> tryRemoveKey(Object? key) {
     return RxResult.tryExecute(() {
       final newMap = Map<K, V>.from(value);
@@ -31,6 +37,7 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   /// Clear map with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryClear() {
     return RxResult.tryExecute(() {
       if (value.isNotEmpty) {
@@ -40,6 +47,7 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   /// Add all entries with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryAddAll(Map<K, V> other) {
     return RxResult.tryExecute(() {
       if (other.isEmpty) return;
@@ -50,6 +58,7 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   /// Add entries with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryAddEntries(Iterable<MapEntry<K, V>> newEntries) {
     return RxResult.tryExecute(() {
       final newMap = Map<K, V>.from(value);
@@ -59,6 +68,7 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   /// Put if absent with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<V> tryPutIfAbsent(K key, V Function() ifAbsent) {
     return RxResult.tryExecute(() {
       final newMap = Map<K, V>.from(value);
@@ -70,6 +80,7 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   /// Remove where with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryRemoveWhere(bool Function(K key, V value) predicate) {
     return RxResult.tryExecute(() {
       final newMap = Map<K, V>.from(value);
@@ -80,6 +91,8 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   /// Update value with error handling
+  @Deprecated('Use updateKey(key, updater, ifAbsent: ...) instead. '
+      'Will be removed in v3.0.0.')
   RxResult<V> tryUpdate(K key, V Function(V value) update,
       {V Function()? ifAbsent}) {
     return RxResult.tryExecute(() {
@@ -91,6 +104,7 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   /// Update all values with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryUpdateAll(V Function(K key, V value) update) {
     return RxResult.tryExecute(() {
       final newMap = Map<K, V>.from(value);
@@ -100,6 +114,8 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   /// Safe key access with error handling
+  @Deprecated('Use operator [] or keyOr(key, fallback) instead. '
+      'Will be removed in v3.0.0.')
   RxResult<V> tryGetKey(K key) {
     return RxResult.tryExecute(() {
       final val = value[key];
@@ -111,91 +127,77 @@ extension RxMapExtensions<K, V> on Rx<Map<K, V>> {
   }
 
   // ============================================================================
-  // CONVENIENCE METHODS (call try* versions internally)
+  // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
 
-  /// Set key-value (convenience method)
+  /// Set key-value
   void operator []=(K key, V val) {
-    final result = trySetKey(key, val);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Map');
-    }
-    // coverage:ignore-end
+    final newMap = Map<K, V>.from(value);
+    newMap[key] = val;
+    value = newMap;
   }
 
-  /// Remove key (convenience method)
+  /// Remove key
   V? remove(Object? key) {
-    final result = tryRemoveKey(key);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Map');
-      return null;
-    }
-    // coverage:ignore-end
-    return result.value;
+    final newMap = Map<K, V>.from(value);
+    final hadKey = newMap.containsKey(key);
+    final removed = newMap.remove(key);
+    if (hadKey) value = newMap;
+    return removed;
   }
 
-  /// Clear map (convenience method)
+  /// Clear map
   void clear() {
-    final result = tryClear();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Map');
+    if (value.isNotEmpty) {
+      value = <K, V>{};
     }
-    // coverage:ignore-end
   }
 
-  /// Add all entries (convenience method)
+  /// Add all entries
   void addAll(Map<K, V> other) {
-    final result = tryAddAll(other);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Map');
-    }
-    // coverage:ignore-end
+    if (other.isEmpty) return;
+    final newMap = Map<K, V>.from(value);
+    newMap.addAll(other);
+    value = newMap;
   }
 
-  /// Add entries (convenience method)
+  /// Add entries
   void addEntries(Iterable<MapEntry<K, V>> newEntries) {
-    final result = tryAddEntries(newEntries);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Map');
-    }
-    // coverage:ignore-end
+    final newMap = Map<K, V>.from(value);
+    newMap.addEntries(newEntries);
+    value = newMap;
   }
 
-  /// Put if absent (convenience method)
+  /// Put if absent
   V putIfAbsent(K key, V Function() ifAbsent) {
-    final result = tryPutIfAbsent(key, ifAbsent);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Map');
-      return ifAbsent(); // Fallback to ifAbsent result
-    }
-    // coverage:ignore-end
-    return result.value;
+    final newMap = Map<K, V>.from(value);
+    final sizeBefore = newMap.length;
+    final result = newMap.putIfAbsent(key, ifAbsent);
+    if (sizeBefore != newMap.length) value = newMap;
+    return result;
   }
 
-  /// Remove where (convenience method)
+  /// Remove where
   void removeWhere(bool Function(K key, V value) predicate) {
-    final result = tryRemoveWhere(predicate);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Map');
-    }
-    // coverage:ignore-end
+    final newMap = Map<K, V>.from(value);
+    final sizeBefore = newMap.length;
+    newMap.removeWhere(predicate);
+    if (sizeBefore != newMap.length) value = newMap;
   }
 
-  /// Update all values (convenience method)
+  /// Update value for [key] (named `updateKey` to avoid shadowing `Rx.update`)
+  V updateKey(K key, V Function(V value) updater, {V Function()? ifAbsent}) {
+    final newMap = Map<K, V>.from(value);
+    final result = newMap.update(key, updater, ifAbsent: ifAbsent);
+    value = newMap;
+    return result;
+  }
+
+  /// Update all values
   void updateAll(V Function(K key, V value) update) {
-    final result = tryUpdateAll(update);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Map');
-    }
-    // coverage:ignore-end
+    final newMap = Map<K, V>.from(value);
+    newMap.updateAll(update);
+    value = newMap;
   }
 
   // ============================================================================

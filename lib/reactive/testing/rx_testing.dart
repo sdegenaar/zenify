@@ -1,8 +1,12 @@
 // lib/reactive/testing/rx_testing.dart
+// ignore_for_file: deprecated_member_use_from_same_package
 import 'dart:async';
 
 import '../core/rx_value.dart';
 import '../core/rx_error_handling.dart';
+
+const _kRxResultTestingDeprecated =
+    'RxResult and RxErrorConfig are deprecated and will be removed in v3.0.0.';
 
 /// Testing utilities for reactive values
 class RxTesting {
@@ -34,6 +38,7 @@ class RxTesting {
   }
 
   /// Test that an RxResult is failure with specific error
+  @Deprecated(_kRxResultTestingDeprecated)
   static void expectRxFailure<T>(
     RxResult<T> result,
     String expectedMessage,
@@ -51,6 +56,7 @@ class RxTesting {
   }
 
   /// Test that an RxResult is success with specific value
+  @Deprecated(_kRxResultTestingDeprecated)
   static void expectRxSuccess<T>(
     RxResult<T> result,
     T expectedValue,
@@ -124,6 +130,7 @@ class RxTesting {
   }
 
   /// Test error configuration
+  @Deprecated(_kRxResultTestingDeprecated)
   static void withErrorConfig(
     RxErrorConfig config,
     void Function() test,
@@ -139,6 +146,7 @@ class RxTesting {
   }
 
   /// Test with silent error logging
+  @Deprecated(_kRxResultTestingDeprecated)
   static void withSilentErrors(void Function() test) {
     withErrorConfig(
       const RxErrorConfig(logErrors: false),
@@ -147,6 +155,7 @@ class RxTesting {
   }
 
   /// Test with custom error logger
+  @Deprecated(_kRxResultTestingDeprecated)
   static void withErrorLogger(
     void Function(RxException error) logger,
     void Function() test,
@@ -158,6 +167,7 @@ class RxTesting {
   }
 
   /// Verify that a specific number of errors were logged
+  @Deprecated(_kRxResultTestingDeprecated)
   static void expectErrorCount(
     int expectedCount,
     void Function() test,

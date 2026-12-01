@@ -1,7 +1,9 @@
 // lib/core/zen_config.dart
+// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter/foundation.dart';
 import 'zen_environment.dart';
 import 'zen_log_level.dart';
+import 'zen_logger.dart';
 
 /// Configuration settings for Zenify framework
 class ZenConfig {
@@ -58,7 +60,9 @@ class ZenConfig {
   // DEVELOPMENT & DEBUG FEATURES
   // ============================================================================
 
-  /// Strict mode - throw exceptions for misuse
+  /// Strict mode — no-op setting with no runtime effect.
+  @Deprecated(
+      'No-op setting with no runtime effect. Will be removed in v3.0.0.')
   static bool strictMode = false;
 
   // ============================================================================
@@ -120,16 +124,21 @@ class ZenConfig {
   /// ```dart
   /// // Type-safe (recommended)
   /// ZenConfig.applyEnvironment(ZenEnvironment.production);
-  ///
-  /// // String-based (legacy support)
-  /// ZenConfig.applyEnvironment('production');
   /// ```
+  ///
+  /// Passing a [String] is deprecated and will be removed in `v3.0.0`.
+  /// Use [ZenEnvironment] enum values instead.
   static void applyEnvironment(dynamic environment) {
     final ZenEnvironment env;
 
     if (environment is ZenEnvironment) {
       env = environment;
     } else if (environment is String) {
+      ZenLogger.logWarning(
+        'Passing String "$environment" to ZenConfig.applyEnvironment() is '
+        'deprecated and will be removed in v3.0.0. '
+        'Use ZenEnvironment.$environment instead.',
+      );
       env = ZenEnvironment.fromString(environment);
     } else {
       throw ArgumentError(
@@ -252,6 +261,9 @@ class ZenConfig {
     bool? navigationLogging,
     bool? routeLogging,
     bool? performanceTracking,
+    @Deprecated(
+      'No-op setting with no runtime effect. Will be removed in v3.0.0.',
+    )
     bool? strict,
   }) {
     if (level != null) logLevel = level;

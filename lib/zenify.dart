@@ -9,7 +9,8 @@ library;
 export 'di/zen_di.dart' show Zen;
 // ZenLifecycleManager is internal — not part of the public API.
 export 'di/zen_lifecycle.dart' hide ZenLifecycleManager;
-// ZenReactiveSystem is internal; ZenSubscription is the public surface.
+// Deprecated legacy subscription wrapper (removed in v3.0.0).
+// ignore: deprecated_member_use_from_same_package
 export 'di/zen_reactive.dart' show ZenSubscription;
 
 // ===== CONTROLLERS & SERVICES =====

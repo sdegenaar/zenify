@@ -257,4 +257,60 @@ void main() {
       expect(Zen.find<_ServiceA>(tag: 'b').value, 'b');
     });
   });
+
+  // =========================================================================
+  // scope.findOrNull<T>() — v2.6.0 forward-compatible nullable lookup bridge
+  // =========================================================================
+
+  group('scope.findOrNull<T>()', () {
+    late ZenScope parent;
+    late ZenScope child;
+
+    setUp(() {
+      Zen.reset();
+      Zen.init();
+      ZenConfig.applyEnvironment(ZenEnvironment.test);
+      parent = Zen.createScope(name: 'ParentFindOrNull');
+      child = Zen.createScope(name: 'ChildFindOrNull', parent: parent);
+    });
+
+    tearDown(() {
+      if (!child.isDisposed) child.dispose();
+      if (!parent.isDisposed) parent.dispose();
+      Zen.reset();
+    });
+
+    test('returns local instance when registered', () {
+      final svc = _ServiceA('local');
+      child.put<_ServiceA>(svc);
+
+      expect(child.findOrNull<_ServiceA>(), same(svc));
+    });
+
+    test('resolves dependency from parent scope', () {
+      final svc = _ServiceA('parent');
+      parent.put<_ServiceA>(svc);
+
+      expect(child.findOrNull<_ServiceA>(), same(svc));
+    });
+
+    test('resolves tagged dependency and returns null for missing tag', () {
+      final svc = _ServiceA('tagged');
+      child.put<_ServiceA>(svc, tag: 'primary');
+
+      expect(child.findOrNull<_ServiceA>(tag: 'primary'), same(svc));
+      expect(child.findOrNull<_ServiceA>(tag: 'other'), isNull);
+    });
+
+    test('returns null when dependency is not registered', () {
+      expect(child.findOrNull<_ServiceB>(), isNull);
+    });
+
+    test('returns null when scope is disposed', () {
+      child.put<_ServiceA>(_ServiceA('disposed'));
+      child.dispose();
+
+      expect(child.findOrNull<_ServiceA>(), isNull);
+    });
+  });
 }

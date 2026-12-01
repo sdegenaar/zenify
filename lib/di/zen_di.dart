@@ -15,7 +15,6 @@ import '../reactive/core/rx_value.dart';
 import '../reactive/utils/rx_timing.dart';
 import '../testing/zen_test_mode.dart';
 import 'zen_lifecycle.dart';
-import 'zen_reactive.dart';
 import '../query/core/zen_storage.dart';
 import '../query/queue/zen_mutation_queue.dart';
 import '../devtools/service_extensions.dart' show ZenServiceExtensions;
@@ -270,7 +269,6 @@ class Zen {
   /// Call this in tearDown() of your tests.
   static void reset() {
     ZenModuleRegistry.clear();
-    ZenReactiveSystem.instance.clearListeners();
     RxBatch.reset();
     RxTimingUtils.clearAllTimingData();
     _lifecycleManager.dispose();

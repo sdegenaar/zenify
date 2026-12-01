@@ -3,11 +3,11 @@ name: zenify-mastery
 description: Comprehensive guide for Zenify state management framework (V2+). Trigger this when working on Flutter apps using Zenify for dependency injection, reactive state (.obs), ZenQuery (caching/offline), controllers, or route-bound modules.
 ---
 
-# Zenify (V2.5+) Mastery Skill
+# Zenify (V2.6+) Mastery Skill
 
 Zenify is a tree-scoped Flutter state management framework combining hierarchical DI, fine-grained reactivity, and server-state management (`ZenQuery`). Zero third-party dependencies. Zero `material.dart` dependency (pure `widgets.dart`). Zero code generation. All lifecycle disposal is automatic.
 
-> **2,257 tests · 0 failures · 100% coverage** as of `v2.5.0`.
+> **100% line coverage · zero third-party deps · pure `widgets.dart`** as of `v2.6.0`.
 >
 > For deep dives, see the **[Reference Docs](#deep-dive-references)** at the bottom.
 
@@ -303,6 +303,43 @@ Zen.put(
 ```
 
 > **ZenQuery vs ZenEffect:** Use `ZenQuery` / `ZenMutation` for server data that benefits from caching, retries, deduplication, or offline replay. Use `ZenEffect` for local one-shot async tasks (`effect.watch(controller, ...)` auto-disposes with `controller`).
+
+### Offline Persistence (`ZenStorage` — Bring Your Own Backend)
+
+Zenify ships zero third-party storage packages — implement the 3-method `ZenStorage` interface (`write`, `read`, `delete`) treating `Map<String, dynamic>` as **opaque JSON** (do **not** assume `json['data']`/`json['timestamp']` exist, because `ZenMutationQueue` also persists `{'queue': ..., 'deadLetter': ...}` through the same storage).
+
+| Backend | Package | When to Use |
+| :--- | :--- | :--- |
+| `SharedPreferencesAsync` | `shared_preferences >=2.3` | Default simple cache (multi-isolate safe, no `getInstance()`) |
+| `Hive CE` (`Box<String>`) | `hive_ce_flutter` | Fast large key-value caches (store `jsonEncode(json)` to avoid `Map<dynamic, dynamic>` cast bugs; supports `HiveAesCipher`) |
+| `Drift` (SQLite) | `drift` | Apps already using Drift — single `(cacheKey, payload TEXT, updatedAt)` table storing `jsonEncode(json)` |
+| `FlutterSecureStorage` | `flutter_secure_storage` | Auth tokens / PII — attach **per-query** via `ZenQueryConfig(storage: SecureZenStorage())`, not as the global cache |
+| `InMemoryStorage` | Built-in (`zenify`) | Unit/widget tests and debug builds |
+
+```dart
+// Minimal SharedPreferencesAsync adapter (see doc/offline_guide.md for Drift, Hive CE & SecureStorage recipes)
+class SharedPreferencesStorage implements ZenStorage {
+  final String prefix;
+  final SharedPreferencesAsync _prefs;
+  SharedPreferencesStorage({this.prefix = 'zen_query_', SharedPreferencesAsync? prefs})
+      : _prefs = prefs ?? SharedPreferencesAsync();
+
+  @override
+  Future<void> write(String key, Map<String, dynamic> json) =>
+      _prefs.setString('$prefix$key', jsonEncode(json));
+
+  @override
+  Future<Map<String, dynamic>?> read(String key) async {
+    final raw = await _prefs.getString('$prefix$key');
+    if (raw == null) return null;
+    final decoded = jsonDecode(raw);
+    return decoded is Map<String, dynamic> ? decoded : null;
+  }
+
+  @override
+  Future<void> delete(String key) => _prefs.remove('$prefix$key');
+}
+```
 
 ---
 

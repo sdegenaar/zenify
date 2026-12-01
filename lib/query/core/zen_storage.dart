@@ -4,84 +4,85 @@ import 'dart:async';
 ///
 /// Implement this to enable offline support and hydration for ZenQuery.
 ///
-/// ## Important: the wire format is `Map<String, dynamic>`, not a JSON string
+/// ## Important: treat `json` as an opaque `Map<String, dynamic>`
 ///
-/// The [write] and [read] methods pass a plain Dart map — there is no
-/// `jsonEncode`/`jsonDecode` anywhere in the ZenQuery cache layer itself.
-/// Whether you encode that map to a string (e.g. for SharedPreferences) or
-/// store it natively (e.g. SQLite/Drift columns) is entirely up to your adapter.
-///
-/// This also means `ZenQueryConfig.toJson` and `fromJson` return/accept
-/// `Map<String, dynamic>` directly — Drift's `toMap()`/`fromMap()` work
-/// without any JSON encoding step.
+/// Both `ZenQueryCache` (`{data, timestamp, version}`) and `ZenMutationQueue`
+/// (`{queue, deadLetter}` under key `'zen_mutation_queue'`) persist through
+/// [ZenStorage]. Always serialize/deserialize the entire map rather than
+/// assuming specific top-level keys, and preserve nested `Map<String, dynamic>`
+/// types on read (e.g. via `jsonEncode` / `jsonDecode`).
 ///
 /// ## Copy-paste recipes
 ///
-/// ### SharedPreferences (encodes map → JSON string)
+/// See `doc/offline_guide.md` for full production recipes covering
+/// `SharedPreferencesAsync`, `Drift`, `Hive CE`, and `FlutterSecureStorage`.
+///
+/// ### SharedPreferencesAsync
 /// ```dart
 /// import 'dart:convert';
 /// import 'package:shared_preferences/shared_preferences.dart';
 /// import 'package:zenify/zenify.dart';
 ///
 /// class SharedPreferencesStorage implements ZenStorage {
-///   SharedPreferences? _prefs;
-///   Future<SharedPreferences> get _instance async =>
-///       _prefs ??= await SharedPreferences.getInstance();
-///
-///   @override
-///   Future<void> write(String key, Map<String, dynamic> json) async =>
-///       (await _instance).setString(key, jsonEncode(json));
-///
-///   @override
-///   Future<Map<String, dynamic>?> read(String key) async {
-///     final raw = (await _instance).getString(key);
-///     return raw != null ? jsonDecode(raw) as Map<String, dynamic> : null;
-///   }
-///
-///   @override
-///   Future<void> delete(String key) async =>
-///       (await _instance).remove(key);
-/// }
-/// ```
-///
-/// ### SQLite / Drift (stores map natively — no JSON encoding needed)
-/// ```dart
-/// import 'package:zenify/zenify.dart';
-///
-/// // Drift database with a simple key-value table:
-/// // CREATE TABLE zen_cache (key TEXT PRIMARY KEY, data TEXT, timestamp INTEGER)
-/// class DriftStorage implements ZenStorage {
-///   final AppDatabase _db;
-///   DriftStorage(this._db);
+///   final String prefix;
+///   final SharedPreferencesAsync _prefs;
+///   SharedPreferencesStorage({
+///     this.prefix = 'zen_query_',
+///     SharedPreferencesAsync? prefs,
+///   }) : _prefs = prefs ?? SharedPreferencesAsync();
 ///
 ///   @override
 ///   Future<void> write(String key, Map<String, dynamic> json) =>
-///       _db.zenCache.insertOrReplace(ZenCacheCompanion(
-///         key: Value(key),
-///         data: Value(jsonEncode(json['data'])), // encode only the data payload
-///         timestamp: Value(json['timestamp'] as int),
-///       ));
+///       _prefs.setString('$prefix$key', jsonEncode(json));
 ///
 ///   @override
 ///   Future<Map<String, dynamic>?> read(String key) async {
-///     final row = await _db.zenCache.select()
-///         .where((t) => t.key.equals(key)).getSingleOrNull();
+///     final raw = await _prefs.getString('$prefix$key');
+///     if (raw == null) return null;
+///     final decoded = jsonDecode(raw);
+///     return decoded is Map<String, dynamic> ? decoded : null;
+///   }
+///
+///   @override
+///   Future<void> delete(String key) => _prefs.remove('$prefix$key');
+/// }
+/// ```
+///
+/// ### SQLite / Drift (opaque JSON payload — safe for queries & mutation queue)
+/// ```dart
+/// import 'dart:convert';
+/// import 'package:drift/drift.dart';
+/// import 'package:zenify/zenify.dart';
+///
+/// class DriftZenStorage implements ZenStorage {
+///   final AppDatabase _db;
+///   DriftZenStorage(this._db);
+///
+///   @override
+///   Future<void> write(String key, Map<String, dynamic> json) =>
+///       _db.into(_db.zenCacheEntries).insertOnConflictUpdate(
+///         ZenCacheEntriesCompanion.insert(
+///           cacheKey: key,
+///           payload: jsonEncode(json),
+///           updatedAt: DateTime.now().millisecondsSinceEpoch,
+///         ),
+///       );
+///
+///   @override
+///   Future<Map<String, dynamic>?> read(String key) async {
+///     final row = await (_db.select(_db.zenCacheEntries)
+///           ..where((t) => t.cacheKey.equals(key)))
+///         .getSingleOrNull();
 ///     if (row == null) return null;
-///     return {'data': jsonDecode(row.data), 'timestamp': row.timestamp, 'version': 1};
+///     final decoded = jsonDecode(row.payload);
+///     return decoded is Map<String, dynamic> ? decoded : null;
 ///   }
 ///
 ///   @override
 ///   Future<void> delete(String key) =>
-///       (_db.zenCache.delete()..where((t) => t.key.equals(key))).go();
+///       (_db.delete(_db.zenCacheEntries)
+///         ..where((t) => t.cacheKey.equals(key))).go();
 /// }
-///
-/// // Usage — toMap()/fromMap() plug in directly, no extra encoding:
-/// ZenQueryConfig<User>(
-///   persist: true,
-///   storage: DriftStorage(db),
-///   toJson: (user) => user.toMap(),   // Drift's native Map — no jsonEncode
-///   fromJson: User.fromMap,            // Drift's native Map — no jsonDecode
-/// )
 /// ```
 abstract class ZenStorage {
   /// Write data to storage.

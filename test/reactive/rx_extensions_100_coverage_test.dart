@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use_from_same_package
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/reactive/reactive.dart';
@@ -26,6 +27,8 @@ void main() {
       final d = 10.0.obs();
       d.divide(0); // logs error internally
       expect(d.value, 10.0);
+      expect(d.tryDivide(2).isSuccess, isTrue);
+      expect(d.value, 5.0);
     });
 
     test('RxInt error logging convenience paths', () {
@@ -34,6 +37,10 @@ void main() {
       n.modulo(0);
       n.power(-1);
       expect(n.value, 10);
+
+      final base = 2.obs();
+      expect(base.tryPower(3).isSuccess, isTrue);
+      expect(base.value, 8);
     });
 
     test('RxList rxFirst, rxLast, and error paths', () {
@@ -47,10 +54,15 @@ void main() {
       expect(list.rxFirst.value, 'a');
       expect(list.rxLast.value, 'c');
 
-      // Invalid index operations trigger try* failure and log error
+      // Invalid index operations log error safely without throwing
       list.insert(-1, 'invalid');
       list.insertAll(-1, ['invalid']);
       list.removeAt(999);
+      list.replaceRange(0, 999, ['invalid']);
+
+      // Deprecated tryRemoveWhere still works
+      expect(list.tryRemoveWhere((e) => e == 'b').isSuccess, isTrue);
+      expect(list.value, ['a', 'c']);
     });
 
     test('RxMap refresh and error paths', () {
@@ -127,9 +139,17 @@ void main() {
       expect(res.isFailure, isTrue);
       expect(res.errorOrNull?.originalError, isA<Exception>());
 
-      // Empty RxFuture without factory or currentFuture
-      final emptyFuture = RxFuture<String>(Future.value('ok'));
+      // RxFuture with currentFuture and completely empty RxFuture
+      final withFuture = RxFuture<String>(Future.value('ok'));
+      withFuture.refresh();
+      final emptyFuture = RxFuture<String>();
       emptyFuture.refresh(); // logs error internally when unable to refresh
+
+      // Factory RxFuture via deprecated tryRefresh
+      final factoryFuture = RxFuture<String>.fromFactory(() async => 'fresh');
+      expect(factoryFuture.tryRefresh().isSuccess, isTrue);
+      await Future.delayed(Duration.zero);
+      expect(factoryFuture.data, 'fresh');
     });
 
     test('RxTimer start, tick, and complete', () async {

@@ -1,5 +1,46 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
+
+/// Simulates the opaque-JSON string storage pattern used by our documented
+/// `SharedPreferencesAsync`, `Drift`, `Hive CE`, and `FlutterSecureStorage`
+/// recipes (storing `jsonEncode(json)` under prefixed string keys).
+class _OpaqueJsonStringStorage implements ZenStorage {
+  static const String _prefix = 'zen_query_';
+  final Map<String, String> _rawStore = {};
+
+  String _key(String key) => '$_prefix$key';
+
+  @override
+  Future<void> write(String key, Map<String, dynamic> json) async {
+    _rawStore[_key(key)] = jsonEncode(json);
+  }
+
+  @override
+  Future<Map<String, dynamic>?> read(String key) async {
+    try {
+      final raw = _rawStore[_key(key)];
+      if (raw == null) return null;
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      await delete(key);
+      return null;
+    }
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _rawStore.remove(_key(key));
+  }
+
+  void corruptRaw(String key, String raw) {
+    _rawStore[_key(key)] = raw;
+  }
+
+  bool containsRawKey(String key) => _rawStore.containsKey(_key(key));
+}
 
 void main() {
   group('InMemoryStorage', () {
@@ -193,6 +234,107 @@ void main() {
       // Verify InMemoryStorage satisfies the ZenStorage contract
       final ZenStorage storage = InMemoryStorage();
       expect(storage, isA<ZenStorage>());
+    });
+  });
+
+  group('Opaque-JSON ZenStorage contract (query cache + mutation queue)', () {
+    late _OpaqueJsonStringStorage storage;
+    late StreamController<bool> net;
+
+    setUp(() async {
+      storage = _OpaqueJsonStringStorage();
+      net = StreamController<bool>.broadcast();
+      await Zen.init(
+        storage: storage,
+        mutationHandlers: {'save_note': (_) async {}},
+        registerDevTools: false,
+      );
+      ZenQueryCache.instance.configureForTesting(useRealTimers: false);
+      Zen.setNetworkStream(net.stream);
+    });
+
+    tearDown(() async {
+      await net.close();
+      Zen.reset();
+    });
+
+    test('persists nested query data and offline mutation queue together',
+        () async {
+      // 1. Persist a nested-map query entry
+      final query = ZenQuery<Map<String, dynamic>>(
+        queryKey: ['notes', 'detail'],
+        fetcher: (_) async => {
+          'id': 7,
+          'meta': {
+            'author': 'Ada',
+            'tags': ['dart', 'flutter']
+          },
+        },
+        config: ZenQueryConfig(
+          persist: true,
+          toJson: (d) => d,
+          fromJson: (json) => json,
+        ),
+      );
+      await query.fetch();
+
+      // 2. Enqueue an offline mutation through the exact same ZenStorage
+      net.add(false);
+      await Future.delayed(Duration.zero);
+
+      final mutation = ZenMutation<void, Map<String, dynamic>>(
+        mutationKey: 'save_note',
+        mutationFn: (_) async {},
+      );
+      await mutation.mutate({
+        'id': 7,
+        'nested': {'title': 'Offline Draft'},
+      });
+
+      expect(ZenMutationQueue.instance.pendingCount, 1);
+      expect(storage.containsRawKey('zen_mutation_queue'), isTrue);
+
+      // 3. Reset in-memory state and re-initialize from the same opaque store
+      final replayedPayloads = <Map<String, dynamic>>[];
+      Zen.reset();
+      await Zen.init(
+        storage: storage,
+        mutationHandlers: {
+          'save_note': (payload) async {
+            replayedPayloads.add(payload);
+          },
+        },
+        registerDevTools: false,
+      );
+      ZenQueryCache.instance.configureForTesting(useRealTimers: false);
+
+      // Wait for automatic startup replay of the restored offline mutation
+      await Future.delayed(Duration.zero);
+      expect(replayedPayloads, hasLength(1));
+      expect(replayedPayloads.first['id'], 7);
+      expect(
+        (replayedPayloads.first['nested'] as Map<String, dynamic>)['title'],
+        'Offline Draft',
+      );
+      expect(ZenMutationQueue.instance.pendingCount, 0);
+
+      // Hydrate query back from JSON string storage with nested Map<String, dynamic>
+      final hydrated =
+          await ZenQueryCache.instance.hydrate<Map<String, dynamic>>(
+        query.cacheKey,
+        ZenQueryConfig(
+          persist: true,
+          toJson: (d) => d,
+          fromJson: (json) => json,
+        ),
+      );
+      expect(hydrated, isNotNull);
+      expect((hydrated!['meta'] as Map<String, dynamic>)['author'], 'Ada');
+
+      // Verify corrupted entry self-heals to null and removes raw key
+      storage.corruptRaw('corrupt_key', '{not-valid-json');
+      expect(await storage.read('corrupt_key'), isNull);
+      expect(storage.containsRawKey('corrupt_key'), isFalse);
     });
   });
 }

@@ -18,7 +18,6 @@ Future<void> main() async {
   ZenConfig.configure(
     level: kDebugMode ? ZenLogLevel.info : ZenLogLevel.warning,
     performanceTracking: kDebugMode,
-    strict: kDebugMode,
   );
 
   // Set up logger

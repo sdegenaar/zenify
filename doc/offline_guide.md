@@ -14,9 +14,7 @@ Zenify's synchronization engine requires a storage backend to persist query data
 
 ### Design Philosophy: Bring Your Own Storage
 
-Zenify ships **zero third-party dependencies** by design. Rather than bundling `shared_preferences`, `hive`, `sqflite`, or any other platform package, Zenify provides a simple 3-method interface — `ZenStorage` — that you implement yourself.
-
-This means you choose exactly what goes into your project.
+Zenify ships **zero third-party dependencies** by design. Rather than bundling `shared_preferences`, `drift`, `hive_ce`, or `flutter_secure_storage` (and forcing their platform-channel / SDK churn onto every user), Zenify provides a simple 3-method interface — `ZenStorage` — with production copy-paste recipes below.
 
 ```dart
 // The full interface — just 3 methods:
@@ -27,46 +25,60 @@ abstract class ZenStorage {
 }
 ```
 
-### Production Adapter: SharedPreferences
+> **Important — Opaque JSON Contract:** Treat `json` as an **opaque `Map<String, dynamic>`** (encode/decode the full map). Both `ZenQueryCache` (`{data, timestamp, version}`) and `ZenMutationQueue` (`{queue, deadLetter}` under key `'zen_mutation_queue'`) write through the same `ZenStorage` instance. Never assume top-level keys like `json['data']` or `json['timestamp']` always exist, and always restore nested maps as `Map<String, dynamic>` (not `Map<dynamic, dynamic>`).
 
-This is a production-ready implementation you can copy straight into your project:
+### Which Storage Backend Should I Choose?
+
+| Backend | Package | Best For | Encryption |
+|---|---|---|---|
+| **`SharedPreferencesAsync`** | `shared_preferences` (`>=2.3.0`) | Small/medium JSON caches, quick setup, multi-isolate safe | Plain text |
+| **`Hive CE`** | `hive_ce_flutter` | Fast key-value offline caches & large payloads | Optional (`HiveAesCipher`) |
+| **`Drift`** | `drift` | Apps already using SQLite/Drift, transactional cleanup & TTL pruning | Optional (SQLCipher) |
+| **`FlutterSecureStorage`** | `flutter_secure_storage` | Auth tokens, session/user PII (**attach per-query**, not global cache) | Hardware Keychain / Keystore |
+| **`InMemoryStorage`** | Built into `zenify` | Unit/widget tests, CI, debug mode | Ephemeral (RAM) |
+
+---
+
+### Production Recipe 1: `SharedPreferencesAsync` (Recommended Default)
+
+Uses the modern `SharedPreferencesAsync` API (`shared_preferences >=2.3.0`) — no `getInstance()` singleton cache staleness and safe across isolates.
 
 ```dart
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zenify/zenify.dart';
 
 class SharedPreferencesStorage implements ZenStorage {
   final String prefix;
-  SharedPreferences? _prefs;
+  final SharedPreferencesAsync _prefs;
 
-  SharedPreferencesStorage({this.prefix = 'zen_query_'});
-
-  // Cache the instance — only calls getInstance() once per app lifecycle
-  Future<SharedPreferences> get _instance async =>
-      _prefs ??= await SharedPreferences.getInstance();
+  SharedPreferencesStorage({
+    this.prefix = 'zen_query_',
+    SharedPreferencesAsync? prefs,
+  }) : _prefs = prefs ?? SharedPreferencesAsync();
 
   String _key(String key) => '$prefix$key';
 
   @override
   Future<void> write(String key, Map<String, dynamic> json) async {
     try {
-      await (await _instance).setString(_key(key), jsonEncode(json));
+      await _prefs.setString(_key(key), jsonEncode(json));
     } catch (e) {
-      // Never crash the app — log and continue
-      debugPrint('ZenStorage write failed: $e');
+      debugPrint('ZenStorage write failed ($key): $e');
     }
   }
 
   @override
   Future<Map<String, dynamic>?> read(String key) async {
     try {
-      final raw = (await _instance).getString(_key(key));
+      final raw = await _prefs.getString(_key(key));
       if (raw == null) return null;
       final decoded = jsonDecode(raw);
       return decoded is Map<String, dynamic> ? decoded : null;
     } catch (e) {
-      debugPrint('ZenStorage read failed: $e');
+      debugPrint('ZenStorage read failed ($key): $e');
+      await delete(key); // Self-heal corrupted entries
       return null;
     }
   }
@@ -74,51 +86,267 @@ class SharedPreferencesStorage implements ZenStorage {
   @override
   Future<void> delete(String key) async {
     try {
-      await (await _instance).remove(_key(key));
+      await _prefs.remove(_key(key));
     } catch (e) {
-      debugPrint('ZenStorage delete failed: $e');
+      debugPrint('ZenStorage delete failed ($key): $e');
     }
   }
 
-  /// Clears only Zenify's keys — leaves all other SharedPreferences intact.
+  /// Clears only Zenify's keys — leaves all other preferences intact.
   Future<void> clearAll() async {
-    final prefs = await _instance;
-    final keys = prefs.getKeys().where((k) => k.startsWith(prefix)).toList();
-    for (final k in keys) await prefs.remove(k);
+    final keys = await _prefs.getKeys();
+    for (final k in keys.where((k) => k.startsWith(prefix))) {
+      await _prefs.remove(k);
+    }
   }
 }
 ```
 
-> **See also**: `example/lib/demos/06_offline_and_sync/storage.dart` for the canonical production example with full error handling.
+> **See also**: `example/lib/demos/06_offline_and_sync/storage.dart` for the canonical live demo implementation.
 
-### Production Adapter: Hive (minimal recipe)
+---
+
+### Production Recipe 2: Drift (SQLite)
+
+Stores the entire opaque JSON payload in a single `payload` column so both `ZenQueryCache` entries and `ZenMutationQueue` payloads work without schema crashes.
 
 ```dart
-import 'package:hive_flutter/hive_flutter.dart';
+import 'dart:convert';
+import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:zenify/zenify.dart';
 
-class HiveStorage implements ZenStorage {
-  late final Box _box;
+// 1. Add this table to your Drift @DriftDatabase(tables: [..., ZenCacheEntries])
+class ZenCacheEntries extends Table {
+  TextColumn get cacheKey => text()();
+  TextColumn get payload => text()();
+  IntColumn get updatedAt => integer()();
 
-  Future<void> init() async {
-    await Hive.initFlutter();
-    _box = await Hive.openBox('zenify_cache');
+  @override
+  Set<Column> get primaryKey => {cacheKey};
+}
+
+// 2. Implement ZenStorage against your AppDatabase
+class DriftZenStorage implements ZenStorage {
+  final AppDatabase _db;
+  final String prefix;
+
+  DriftZenStorage(this._db, {this.prefix = 'zen_query_'});
+
+  String _key(String key) => '$prefix$key';
+
+  @override
+  Future<void> write(String key, Map<String, dynamic> json) async {
+    try {
+      await _db.into(_db.zenCacheEntries).insertOnConflictUpdate(
+            ZenCacheEntriesCompanion.insert(
+              cacheKey: _key(key),
+              payload: jsonEncode(json),
+              updatedAt: DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+    } catch (e) {
+      debugPrint('DriftZenStorage write failed ($key): $e');
+    }
   }
 
   @override
-  Future<void> write(String key, Map<String, dynamic> json) async =>
-      _box.put(key, json);
+  Future<Map<String, dynamic>?> read(String key) async {
+    try {
+      final row = await (_db.select(_db.zenCacheEntries)
+            ..where((t) => t.cacheKey.equals(_key(key))))
+          .getSingleOrNull();
+      if (row == null) return null;
+      final decoded = jsonDecode(row.payload);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (e) {
+      debugPrint('DriftZenStorage read failed ($key): $e');
+      await delete(key);
+      return null;
+    }
+  }
 
   @override
-  Future<Map<String, dynamic>?> read(String key) async =>
-      (_box.get(key) as Map?)?.cast<String, dynamic>();
+  Future<void> delete(String key) async {
+    try {
+      await (_db.delete(_db.zenCacheEntries)
+            ..where((t) => t.cacheKey.equals(_key(key))))
+          .go();
+    } catch (e) {
+      debugPrint('DriftZenStorage delete failed ($key): $e');
+    }
+  }
 
-  @override
-  Future<void> delete(String key) async => _box.delete(key);
+  /// Clears all Zenify cache entries (leaves your other SQLite tables untouched).
+  Future<void> clearAll() async {
+    await (_db.delete(_db.zenCacheEntries)
+          ..where((t) => t.cacheKey.like('$prefix%')))
+        .go();
+  }
 }
 ```
 
-### Built-in: InMemoryStorage (testing & debug)
+---
+
+### Production Recipe 3: Hive CE (`hive_ce_flutter`)
+
+Stores JSON strings in a typed `Box<String>` rather than raw `Map` objects. This avoids Hive's `Map<dynamic, dynamic>` nested deserialization pitfall while preserving fast key-value reads and optional AES encryption.
+
+```dart
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:hive_ce_flutter/hive_ce_flutter.dart';
+import 'package:zenify/zenify.dart';
+
+class HiveCeZenStorage implements ZenStorage {
+  final String boxName;
+  final String prefix;
+  final HiveCipher? encryptionCipher;
+  Box<String>? _box;
+
+  HiveCeZenStorage({
+    this.boxName = 'zenify_cache',
+    this.prefix = 'zen_query_',
+    this.encryptionCipher,
+  });
+
+  String _key(String key) => '$prefix$key';
+
+  /// Call once before `Zen.init(storage: storage)` (or let read/write lazily open).
+  Future<Box<String>> init() async {
+    return _box ??= await Hive.openBox<String>(
+      boxName,
+      encryptionCipher: encryptionCipher,
+    );
+  }
+
+  @override
+  Future<void> write(String key, Map<String, dynamic> json) async {
+    try {
+      final box = await init();
+      await box.put(_key(key), jsonEncode(json));
+    } catch (e) {
+      debugPrint('HiveCeZenStorage write failed ($key): $e');
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> read(String key) async {
+    try {
+      final box = await init();
+      final raw = box.get(_key(key));
+      if (raw == null) return null;
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (e) {
+      debugPrint('HiveCeZenStorage read failed ($key): $e');
+      await delete(key);
+      return null;
+    }
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    try {
+      final box = await init();
+      await box.delete(_key(key));
+    } catch (e) {
+      debugPrint('HiveCeZenStorage delete failed ($key): $e');
+    }
+  }
+
+  Future<void> clearAll() async {
+    final box = await init();
+    await box.clear();
+  }
+}
+```
+
+---
+
+### Production Recipe 4: `FlutterSecureStorage` (Sensitive Queries Only)
+
+> **Best Practice:** Use `SecureZenStorage` **per-query** via `ZenQueryConfig(storage: secureStorage)` for auth tokens, session profiles, or PII — not as the global cache for large feeds (iOS Keychain and Android Keystore have stricter size and throughput limits).
+
+```dart
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:zenify/zenify.dart';
+
+class SecureZenStorage implements ZenStorage {
+  final String prefix;
+  final FlutterSecureStorage _storage;
+
+  SecureZenStorage({
+    this.prefix = 'zen_secure_',
+    FlutterSecureStorage? storage,
+  }) : _storage = storage ??
+            const FlutterSecureStorage(
+              iOptions: IOSOptions(
+                accessibility: KeychainAccessibility.first_unlock_this_device,
+              ),
+            );
+
+  String _key(String key) => '$prefix$key';
+
+  @override
+  Future<void> write(String key, Map<String, dynamic> json) async {
+    try {
+      await _storage.write(key: _key(key), value: jsonEncode(json));
+    } catch (e) {
+      debugPrint('SecureZenStorage write failed ($key): $e');
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> read(String key) async {
+    try {
+      final raw = await _storage.read(key: _key(key));
+      if (raw == null) return null;
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (e) {
+      debugPrint('SecureZenStorage read failed ($key): $e');
+      await delete(key);
+      return null;
+    }
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    try {
+      await _storage.delete(key: _key(key));
+    } catch (e) {
+      debugPrint('SecureZenStorage delete failed ($key): $e');
+    }
+  }
+
+  /// Clears only Zenify's secure entries (e.g., on user logout).
+  Future<void> clearAll() async {
+    final all = await _storage.readAll();
+    for (final k in all.keys.where((k) => k.startsWith(prefix))) {
+      await _storage.delete(key: k);
+    }
+  }
+}
+
+// Usage: attach per-query while keeping normal queries on SharedPreferences/Hive/Drift
+final sessionQuery = controller.query<AuthSession>(
+  queryKey: ['auth', 'session'],
+  fetcher: (_) => api.fetchSession(),
+  config: ZenQueryConfig(
+    persist: true,
+    storage: SecureZenStorage(),
+    toJson: (s) => s.toJson(),
+    fromJson: AuthSession.fromJson,
+  ),
+);
+```
+
+---
+
+### Built-in: `InMemoryStorage` (Testing & Debug)
 
 Zenify exports `InMemoryStorage` — a zero-dependency in-memory adapter that ships with the package:
 

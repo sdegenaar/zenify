@@ -543,40 +543,40 @@ ZenStreamQueryBuilder<List<Message>>(
 Zenify provides an architecture for persisting query data across app restarts. You provide the storage implementation, and Zenify handles the rest (hydration, serialization, expiration).
 
 ### 1. Implement Storage
-Create a class that implements `ZenStorage`. This allows you to use any backend you prefer (SharedPreferences, Hive, SQLite, etc.).
+Create a class that implements `ZenStorage` treating `Map<String, dynamic>` as opaque JSON. See the [Offline-First Guide](offline_guide.md#1-enabling-offline-support-zenstorage) for full production copy-paste recipes (`SharedPreferencesAsync`, `Drift`, `Hive CE`, and `FlutterSecureStorage`).
 
 ```dart
-class MyStorage implements ZenStorage {
-  final SharedPreferences prefs;
-  MyStorage(this.prefs);
+class SharedPreferencesStorage implements ZenStorage {
+  final SharedPreferencesAsync _prefs;
+  SharedPreferencesStorage({SharedPreferencesAsync? prefs})
+      : _prefs = prefs ?? SharedPreferencesAsync();
 
   @override
-  Future<void> write(String key, Map<String, dynamic> json) async {
-    await prefs.setString(key, jsonEncode(json));
-  }
+  Future<void> write(String key, Map<String, dynamic> json) =>
+      _prefs.setString('zen_query_$key', jsonEncode(json));
 
   @override
   Future<Map<String, dynamic>?> read(String key) async {
-    final str = prefs.getString(key);
-    return str != null ? jsonDecode(str) : null;
+    final str = await _prefs.getString('zen_query_$key');
+    if (str == null) return null;
+    final decoded = jsonDecode(str);
+    return decoded is Map<String, dynamic> ? decoded : null;
   }
 
   @override
-  Future<void> delete(String key) async {
-    await prefs.remove(key);
-  }
+  Future<void> delete(String key) => _prefs.remove('zen_query_$key');
 }
 ```
 
 ### 2. Configure Global Storage
-Set your storage instance at app startup.
+Pass your storage instance to `Zen.init()` at app startup (enables both query persistence and the offline mutation queue).
 
 ```dart
-void main() async {
-  final prefs = await SharedPreferences.getInstance();
-  Zen.queryCache.setStorage(MyStorage(prefs));
-  
-  runApp(MyApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Zen.init(storage: SharedPreferencesStorage());
+
+  runApp(const MyApp());
 }
 ```
 

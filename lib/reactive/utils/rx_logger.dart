@@ -1,10 +1,12 @@
 // lib/reactive/utils/rx_logger.dart
+// ignore_for_file: deprecated_member_use_from_same_package
 import '../../core/zen_logger.dart';
 import '../../core/zen_config.dart';
 import '../../core/zen_log_level.dart';
 import '../core/rx_error_handling.dart';
 
 /// Centralized logging utility for the reactive system
+@Deprecated('Use ZenLogger directly instead. Will be removed in v3.0.0.')
 class RxLogger {
   /// Log an RxException with context
   static void logError(RxException error, {String? context}) {

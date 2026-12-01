@@ -103,6 +103,8 @@ void main() {
       // Controller factories + ZenQueryClient partial override
       final scope = ZenScope(name: 'ManualDocScope');
       final ctrl = scope.put(_DocCounterController());
+      expect(scope.findOrNull<_DocCounterController>(), same(ctrl));
+      expect(scope.findOrNull<_DocAuthService>(), isNull);
       final secondary = 0.obs();
       ctrl.incrementBoth(secondary);
       expect(ctrl.count.value, 1);

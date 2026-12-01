@@ -1,18 +1,24 @@
 // lib/reactive/extensions/rx_list_extensions.dart
+// ignore_for_file: deprecated_member_use_from_same_package
 import 'dart:math';
 
+import '../../core/zen_logger.dart';
 import '../core/rx_value.dart';
 import '../core/rx_tracking.dart';
 import '../core/rx_error_handling.dart';
-import '../utils/rx_logger.dart';
 
-/// Reactive list extensions with comprehensive error handling
+const _kTryDeprecated =
+    'Use primary RxList methods with standard Dart try/catch instead. '
+    'Will be removed in v3.0.0.';
+
+/// Reactive list extensions
 extension RxListExtensions<T> on Rx<List<T>> {
   // ============================================================================
-  // TRY* METHODS (Explicit error handling)
+  // TRY* METHODS (Deprecated — removed in v3.0.0)
   // ============================================================================
 
   /// Add element with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryAdd(T element) {
     return RxResult.tryExecute(() {
       value = [...value, element];
@@ -20,6 +26,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Remove element with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<bool> tryRemove(T element) {
     return RxResult.tryExecute(() {
       final newList = [...value];
@@ -30,6 +37,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Insert at index with validation
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryInsert(int index, T element) {
     return RxResult.tryExecute(() {
       if (index < 0 || index > value.length) {
@@ -43,6 +51,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Insert all at index with validation
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryInsertAll(int index, Iterable<T> iterable) {
     return RxResult.tryExecute(() {
       if (index < 0 || index > value.length) {
@@ -56,6 +65,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Remove at index with validation
+  @Deprecated(_kTryDeprecated)
   RxResult<T> tryRemoveAt(int index) {
     return RxResult.tryExecute(() {
       if (index < 0 || index >= value.length) {
@@ -70,6 +80,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Get element with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<T> tryElementAt(int index) {
     return RxResult.tryExecute(() {
       if (index < 0 || index >= value.length) {
@@ -81,6 +92,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Set element at index with validation
+  @Deprecated(_kTryDeprecated)
   RxResult<void> trySetAt(int index, T element) {
     return RxResult.tryExecute(() {
       if (index < 0 || index >= value.length) {
@@ -94,6 +106,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Clear list with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryClear() {
     return RxResult.tryExecute(() {
       value = <T>[];
@@ -101,6 +114,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Add all elements with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryAddAll(Iterable<T> elements) {
     return RxResult.tryExecute(() {
       value = [...value, ...elements];
@@ -108,6 +122,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Replace all elements with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryAssignAll(Iterable<T> elements) {
     return RxResult.tryExecute(() {
       value = [...elements];
@@ -115,6 +130,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Remove where with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryRemoveWhere(bool Function(T element) test) {
     return RxResult.tryExecute(() {
       final newList = [...value];
@@ -124,6 +140,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Retain where with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryRetainWhere(bool Function(T element) test) {
     return RxResult.tryExecute(() {
       final newList = [...value];
@@ -133,6 +150,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Sort list with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> trySort([int Function(T a, T b)? compare]) {
     return RxResult.tryExecute(() {
       final newList = [...value];
@@ -142,6 +160,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Shuffle list with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryShuffle([Random? random]) {
     return RxResult.tryExecute(() {
       final newList = [...value];
@@ -151,6 +170,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Replace range with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryReplaceRange(int start, int end, Iterable<T> replacements) {
     return RxResult.tryExecute(() {
       if (start < 0 || start > value.length) {
@@ -168,6 +188,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Update element at index with validation
+  @Deprecated('Use operator []= instead. Will be removed in v3.0.0.')
   RxResult<void> tryUpdateAt(int index, T element) {
     return RxResult.tryExecute(() {
       if (index < 0 || index >= value.length) {
@@ -181,6 +202,9 @@ extension RxListExtensions<T> on Rx<List<T>> {
   }
 
   /// Replace all occurrences with error handling
+  @Deprecated(
+      'Use assignAll(map((e) => e == oldElement ? newElement : e)) instead. '
+      'Will be removed in v3.0.0.')
   RxResult<void> tryReplaceAll(T oldElement, T newElement) {
     return RxResult.tryExecute(() {
       final newList =
@@ -201,167 +225,134 @@ extension RxListExtensions<T> on Rx<List<T>> {
 
   /// Safe list assignment operator
   void operator []=(int index, T element) {
-    final result = trySetAt(index, element);
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
+    if (index < 0 || index >= value.length) {
+      ZenLogger.logError(
+          'RxList: Invalid index $index for list of length ${value.length}');
+      return;
     }
+    final newList = [...value];
+    newList[index] = element;
+    value = newList;
   }
 
   /// Safe element access (returns null instead of throwing)
   T? elementAtOrNull(int index) {
     RxTracking.track(this);
-    try {
-      return index >= 0 && index < value.length ? value[index] : null;
-      // coverage:ignore-start
-    } catch (e) {
-      RxLogger.logError(
-        RxException.withTimestamp(
-          'Error accessing element at index $index',
-          originalError: e,
-        ),
-        context: 'List',
-      );
-      return null;
-    }
-    // coverage:ignore-end
+    return index >= 0 && index < value.length ? value[index] : null;
   }
 
   // ============================================================================
-  // CONVENIENCE METHODS (call try* versions internally)
+  // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
 
-  /// Add element (convenience method that calls tryAdd internally)
+  /// Add element
   void add(T element) {
-    final result = tryAdd(element);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
-    }
-    // coverage:ignore-end
+    value = [...value, element];
   }
 
-  /// Remove element (convenience method that calls tryRemove internally)
+  /// Remove element
   bool remove(T element) {
-    final result = tryRemove(element);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
-      return false;
-    }
-    // coverage:ignore-end
-    return result.value;
+    final newList = [...value];
+    final removed = newList.remove(element);
+    value = newList;
+    return removed;
   }
 
-  /// Insert at index (convenience method that calls tryInsert internally)
+  /// Insert at index
   void insert(int index, T element) {
-    final result = tryInsert(index, element);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
+    if (index < 0 || index > value.length) {
+      ZenLogger.logError(
+          'RxList: Invalid index $index for list of length ${value.length}');
+      return;
     }
-    // coverage:ignore-end
+    final newList = [...value];
+    newList.insert(index, element);
+    value = newList;
   }
 
-  /// Insert all at index (convenience method)
+  /// Insert all at index
   void insertAll(int index, Iterable<T> iterable) {
-    final result = tryInsertAll(index, iterable);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
+    if (index < 0 || index > value.length) {
+      ZenLogger.logError(
+          'RxList: Invalid index $index for list of length ${value.length}');
+      return;
     }
-    // coverage:ignore-end
+    final newList = [...value];
+    newList.insertAll(index, iterable);
+    value = newList;
   }
 
-  /// Remove at index (convenience method that calls tryRemoveAt internally)
+  /// Remove at index
   T? removeAt(int index) {
-    final result = tryRemoveAt(index);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
+    if (index < 0 || index >= value.length) {
+      ZenLogger.logError(
+          'RxList: Invalid index $index for list of length ${value.length}');
       return null;
     }
-    // coverage:ignore-end
-    return result.value;
+    final newList = [...value];
+    final removed = newList.removeAt(index);
+    value = newList;
+    return removed;
   }
 
-  /// Clear list (convenience method that calls tryClear internally)
+  /// Clear list
   void clear() {
-    final result = tryClear();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
-    }
-    // coverage:ignore-end
+    value = <T>[];
   }
 
-  /// Add all elements (convenience method that calls tryAddAll internally)
+  /// Add all elements
   void addAll(Iterable<T> elements) {
-    final result = tryAddAll(elements);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
-    }
-    // coverage:ignore-end
+    value = [...value, ...elements];
   }
 
-  /// Replace all elements (convenience method that calls tryAssignAll internally)
+  /// Replace all elements
   void assignAll(Iterable<T> elements) {
-    final result = tryAssignAll(elements);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
-    }
-    // coverage:ignore-end
+    value = [...elements];
   }
 
-  /// Remove where (convenience method that calls tryRemoveWhere internally)
+  /// Remove where
   void removeWhere(bool Function(T element) test) {
-    final result = tryRemoveWhere(test);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
-    }
-    // coverage:ignore-end
+    final newList = [...value];
+    newList.removeWhere(test);
+    value = newList;
   }
 
-  /// Retain where (convenience method)
+  /// Retain where
   void retainWhere(bool Function(T element) test) {
-    final result = tryRetainWhere(test);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
-    }
-    // coverage:ignore-end
+    final newList = [...value];
+    newList.retainWhere(test);
+    value = newList;
   }
 
-  /// Sort list (convenience method that calls trySort internally)
+  /// Sort list
   void sort([int Function(T a, T b)? compare]) {
-    final result = trySort(compare);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
-    }
-    // coverage:ignore-end
+    final newList = [...value];
+    newList.sort(compare);
+    value = newList;
   }
 
-  /// Shuffle list (convenience method)
+  /// Shuffle list
   void shuffle([Random? random]) {
-    final result = tryShuffle(random);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
-    }
-    // coverage:ignore-end
+    final newList = [...value];
+    newList.shuffle(random);
+    value = newList;
   }
 
-  /// Replace range (convenience method)
+  /// Replace range
   void replaceRange(int start, int end, Iterable<T> replacements) {
-    final result = tryReplaceRange(start, end, replacements);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
+    if (start < 0 || start > value.length) {
+      ZenLogger.logError(
+          'RxList: Invalid start index $start for list of length ${value.length}');
+      return;
     }
-    // coverage:ignore-end
+    if (end < start || end > value.length) {
+      ZenLogger.logError(
+          'RxList: Invalid end index $end for list of length ${value.length}');
+      return;
+    }
+    final newList = [...value];
+    newList.replaceRange(start, end, replacements);
+    value = newList;
   }
 
   // ============================================================================
@@ -417,7 +408,8 @@ extension RxListExtensions<T> on Rx<List<T>> {
     return value.length == 1 ? value.single : null;
   }
 
-  // Safe getters with error handling for potential exceptions
+  // Deprecated safe getters with RxResult wrapper
+  @Deprecated('Use firstOrNull instead. Will be removed in v3.0.0.')
   RxResult<T> get tryFirst {
     return RxResult.tryExecute(() {
       RxTracking.track(this);
@@ -428,6 +420,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
     }, 'get first element');
   }
 
+  @Deprecated('Use lastOrNull instead. Will be removed in v3.0.0.')
   RxResult<T> get tryLast {
     return RxResult.tryExecute(() {
       RxTracking.track(this);
@@ -438,6 +431,7 @@ extension RxListExtensions<T> on Rx<List<T>> {
     }, 'get last element');
   }
 
+  @Deprecated('Use singleOrNull instead. Will be removed in v3.0.0.')
   RxResult<T> get trySingle {
     return RxResult.tryExecute(() {
       RxTracking.track(this);
@@ -584,14 +578,12 @@ extension RxListExtensions<T> on Rx<List<T>> {
 
   /// Perform bulk updates efficiently (only one notification)
   void bulkUpdate(void Function(List<T> items) updater) {
-    final result = RxResult.tryExecute(() {
+    try {
       final newList = [...value];
       updater(newList);
       value = newList;
-    }, 'bulk update');
-
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'List');
+    } catch (e, stack) {
+      ZenLogger.logError('RxList: bulkUpdate failed', e, stack);
     }
   }
 }

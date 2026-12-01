@@ -1,7 +1,12 @@
 // lib/reactive/core/rx_error_handling.dart
+// ignore_for_file: deprecated_member_use_from_same_package
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'rx_value.dart';
+
+const _kRxResultDeprecated =
+    'Use standard Dart try/catch with primary Rx methods instead. '
+    'Will be removed in v3.0.0.';
 
 /// Exception thrown when reactive value operations fail
 class RxException implements Exception {
@@ -44,6 +49,7 @@ class RxException implements Exception {
 }
 
 /// Result wrapper for operations that can fail
+@Deprecated(_kRxResultDeprecated)
 sealed class RxResult<T> {
   const RxResult();
 
@@ -147,6 +153,7 @@ sealed class RxResult<T> {
 }
 
 /// Success result
+@Deprecated(_kRxResultDeprecated)
 final class RxSuccess<T> extends RxResult<T> {
   @override
   final T value;
@@ -167,6 +174,7 @@ final class RxSuccess<T> extends RxResult<T> {
 }
 
 /// Failure result
+@Deprecated(_kRxResultDeprecated)
 final class RxFailure<T> extends RxResult<T> {
   final RxException error;
   const RxFailure._(this.error);
@@ -186,6 +194,7 @@ final class RxFailure<T> extends RxResult<T> {
 }
 
 /// Error handling configuration
+@Deprecated(_kRxResultDeprecated)
 class RxErrorConfig {
   /// Whether to log errors automatically
   final bool logErrors;
@@ -217,14 +226,17 @@ class RxErrorConfig {
 RxErrorConfig _globalErrorConfig = RxErrorConfig.defaultConfig;
 
 /// Set global error handling configuration
+@Deprecated(_kRxResultDeprecated)
 void setRxErrorConfig(RxErrorConfig config) {
   _globalErrorConfig = config;
 }
 
 /// Get current error configuration
+@Deprecated(_kRxResultDeprecated)
 RxErrorConfig getRxErrorConfig() => _globalErrorConfig;
 
 /// Error handling extensions for reactive values
+@Deprecated(_kRxResultDeprecated)
 extension RxErrorHandling<T> on Rx<T> {
   /// Set value with error handling
   RxResult<void> trySetValue(T newValue, {String? context}) {
@@ -431,6 +443,7 @@ extension RxNullableErrorHandling<T> on Rx<T?> {
   }
 
   /// Get non-null value or return result
+  @Deprecated(_kRxResultDeprecated)
   RxResult<T> tryRequireValue([String? context]) {
     return RxResult.tryExecute(
       () => requireValue(context),
@@ -449,6 +462,7 @@ extension RxNullableErrorHandling<T> on Rx<T?> {
 }
 
 /// Async error handling extensions
+@Deprecated(_kRxResultDeprecated)
 extension RxAsyncErrorHandling<T> on Rx<T> {
   /// Set value from async operation with error handling
   Future<RxResult<void>> setFromAsync(
@@ -488,6 +502,7 @@ extension RxAsyncErrorHandling<T> on Rx<T> {
 }
 
 /// Utility functions for error handling
+@Deprecated(_kRxResultDeprecated)
 class RxErrorUtils {
   /// Wrap multiple reactive operations in a try-catch
   static RxResult<List<T>> tryMultiple<T>(
@@ -543,6 +558,7 @@ class RxErrorUtils {
 }
 
 /// Circuit breaker for reactive operations
+@Deprecated(_kRxResultDeprecated)
 class RxCircuitBreaker {
   final int failureThreshold;
   final Duration resetTimeout;

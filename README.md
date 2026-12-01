@@ -231,7 +231,7 @@ flowchart TD
 
 ```yaml
 dependencies:
-  zenify: ^2.5.0
+  zenify: ^2.6.0
 ```
 
 ### 2. Initialize

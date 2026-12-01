@@ -1,8 +1,13 @@
 // lib/reactive/extensions/rx_type_extensions.dart
+// ignore_for_file: deprecated_member_use_from_same_package
+import '../../core/zen_logger.dart';
 import '../core/rx_value.dart';
 import '../core/rx_tracking.dart';
 import '../core/rx_error_handling.dart';
-import '../utils/rx_logger.dart';
+
+const _kTryDeprecated =
+    'Use primary Rx methods with standard Dart try/catch instead. '
+    'Will be removed in v3.0.0.';
 
 // ============================================================================
 // NUMERIC EXTENSIONS
@@ -11,10 +16,11 @@ import '../utils/rx_logger.dart';
 /// Extensions for reactive integers
 extension RxIntExtensions on Rx<int> {
   // ============================================================================
-  // TRY* METHODS (Explicit error handling)
+  // TRY* METHODS (Deprecated — removed in v3.0.0)
   // ============================================================================
 
   /// Increment with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryIncrement([int step = 1]) {
     return RxResult.tryExecute(() {
       value = value + step;
@@ -22,6 +28,7 @@ extension RxIntExtensions on Rx<int> {
   }
 
   /// Decrement with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryDecrement([int step = 1]) {
     return RxResult.tryExecute(() {
       value = value - step;
@@ -29,6 +36,7 @@ extension RxIntExtensions on Rx<int> {
   }
 
   /// Multiply with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryMultiply(num factor) {
     return RxResult.tryExecute(() {
       value = (value * factor).round();
@@ -36,6 +44,7 @@ extension RxIntExtensions on Rx<int> {
   }
 
   /// Divide with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryDivide(num divisor) {
     return RxResult.tryExecute(() {
       if (divisor == 0) {
@@ -46,6 +55,7 @@ extension RxIntExtensions on Rx<int> {
   }
 
   /// Modulo with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryModulo(int divisor) {
     return RxResult.tryExecute(() {
       if (divisor == 0) {
@@ -56,6 +66,7 @@ extension RxIntExtensions on Rx<int> {
   }
 
   /// Power with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryPower(int exponent) {
     return RxResult.tryExecute(() {
       if (exponent < 0) {
@@ -70,67 +81,53 @@ extension RxIntExtensions on Rx<int> {
   }
 
   // ============================================================================
-  // CONVENIENCE METHODS (call try* versions internally)
+  // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
 
-  /// Increment (convenience method)
+  /// Increment
   void increment([int step = 1]) {
-    final result = tryIncrement(step);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Int');
-    }
-    // coverage:ignore-end
+    value = value + step;
   }
 
-  /// Decrement (convenience method)
+  /// Decrement
   void decrement([int step = 1]) {
-    final result = tryDecrement(step);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Int');
-    }
-    // coverage:ignore-end
+    value = value - step;
   }
 
-  /// Multiply (convenience method)
+  /// Multiply
   void multiply(num factor) {
-    final result = tryMultiply(factor);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Int');
-    }
-    // coverage:ignore-end
+    value = (value * factor).round();
   }
 
-  /// Divide (convenience method)
+  /// Divide
   void divide(num divisor) {
-    final result = tryDivide(divisor);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Int');
+    if (divisor == 0) {
+      ZenLogger.logError('RxInt: Division by zero');
+      return;
     }
-    // coverage:ignore-end
+    value = (value / divisor).round();
   }
 
-  /// Modulo (convenience method)
+  /// Modulo
   void modulo(int divisor) {
-    final result = tryModulo(divisor);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Int');
+    if (divisor == 0) {
+      ZenLogger.logError('RxInt: Modulo by zero');
+      return;
     }
-    // coverage:ignore-end
+    value = value % divisor;
   }
 
-  /// Power (convenience method)
+  /// Power
   void power(int exponent) {
-    final result = tryPower(exponent);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Int');
+    if (exponent < 0) {
+      ZenLogger.logError('RxInt: Negative exponent not supported for integers');
+      return;
     }
-    // coverage:ignore-end
+    var result = 1;
+    for (var i = 0; i < exponent; i++) {
+      result *= value;
+    }
+    value = result;
   }
 
   // ============================================================================
@@ -171,10 +168,11 @@ extension RxIntExtensions on Rx<int> {
 /// Extensions for reactive doubles
 extension RxDoubleExtensions on Rx<double> {
   // ============================================================================
-  // TRY* METHODS (Explicit error handling)
+  // TRY* METHODS (Deprecated — removed in v3.0.0)
   // ============================================================================
 
   /// Increment with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryIncrement([double step = 1.0]) {
     return RxResult.tryExecute(() {
       value = value + step;
@@ -182,6 +180,7 @@ extension RxDoubleExtensions on Rx<double> {
   }
 
   /// Decrement with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryDecrement([double step = 1.0]) {
     return RxResult.tryExecute(() {
       value = value - step;
@@ -189,6 +188,7 @@ extension RxDoubleExtensions on Rx<double> {
   }
 
   /// Multiply with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryMultiply(num factor) {
     return RxResult.tryExecute(() {
       value = value * factor;
@@ -196,6 +196,7 @@ extension RxDoubleExtensions on Rx<double> {
   }
 
   /// Divide with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryDivide(num divisor) {
     return RxResult.tryExecute(() {
       if (divisor == 0) {
@@ -206,47 +207,31 @@ extension RxDoubleExtensions on Rx<double> {
   }
 
   // ============================================================================
-  // CONVENIENCE METHODS (call try* versions internally)
+  // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
 
-  /// Increment (convenience method)
+  /// Increment
   void increment([double step = 1.0]) {
-    final result = tryIncrement(step);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Double');
-    }
-    // coverage:ignore-end
+    value = value + step;
   }
 
-  /// Decrement (convenience method)
+  /// Decrement
   void decrement([double step = 1.0]) {
-    final result = tryDecrement(step);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Double');
-    }
-    // coverage:ignore-end
+    value = value - step;
   }
 
-  /// Multiply (convenience method)
+  /// Multiply
   void multiply(num factor) {
-    final result = tryMultiply(factor);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Double');
-    }
-    // coverage:ignore-end
+    value = value * factor;
   }
 
-  /// Divide (convenience method)
+  /// Divide
   void divide(num divisor) {
-    final result = tryDivide(divisor);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Double');
+    if (divisor == 0) {
+      ZenLogger.logError('RxDouble: Division by zero');
+      return;
     }
-    // coverage:ignore-end
+    value = value / divisor;
   }
 
   // ============================================================================
@@ -317,10 +302,11 @@ extension RxDoubleExtensions on Rx<double> {
 /// Extensions for reactive booleans
 extension RxBoolExtensions on Rx<bool> {
   // ============================================================================
-  // TRY* METHODS (Explicit error handling)
+  // TRY* METHODS (Deprecated — removed in v3.0.0)
   // ============================================================================
 
   /// Toggle with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryToggle() {
     return RxResult.tryExecute(() {
       value = !value;
@@ -328,6 +314,7 @@ extension RxBoolExtensions on Rx<bool> {
   }
 
   /// Set to true with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> trySetTrue() {
     return RxResult.tryExecute(() {
       value = true;
@@ -335,6 +322,7 @@ extension RxBoolExtensions on Rx<bool> {
   }
 
   /// Set to false with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> trySetFalse() {
     return RxResult.tryExecute(() {
       value = false;
@@ -342,37 +330,22 @@ extension RxBoolExtensions on Rx<bool> {
   }
 
   // ============================================================================
-  // CONVENIENCE METHODS (call try* versions internally)
+  // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
 
-  /// Toggle (convenience method)
+  /// Toggle
   void toggle() {
-    final result = tryToggle();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Bool');
-    }
-    // coverage:ignore-end
+    value = !value;
   }
 
-  /// Set to true (convenience method)
+  /// Set to true
   void setTrue() {
-    final result = trySetTrue();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Bool');
-    }
-    // coverage:ignore-end
+    value = true;
   }
 
-  /// Set to false (convenience method)
+  /// Set to false
   void setFalse() {
-    final result = trySetFalse();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'Bool');
-    }
-    // coverage:ignore-end
+    value = false;
   }
 
   /// Check if boolean is true (with reactive tracking)
@@ -395,10 +368,11 @@ extension RxBoolExtensions on Rx<bool> {
 /// Extensions for reactive strings
 extension RxStringExtensions on Rx<String> {
   // ============================================================================
-  // TRY* METHODS (Explicit error handling)
+  // TRY* METHODS (Deprecated — removed in v3.0.0)
   // ============================================================================
 
   /// Append text with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryAppend(String text) {
     return RxResult.tryExecute(() {
       value = value + text;
@@ -406,6 +380,7 @@ extension RxStringExtensions on Rx<String> {
   }
 
   /// Prepend text with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryPrepend(String text) {
     return RxResult.tryExecute(() {
       value = text + value;
@@ -413,6 +388,7 @@ extension RxStringExtensions on Rx<String> {
   }
 
   /// Clear with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryClear() {
     return RxResult.tryExecute(() {
       value = '';
@@ -420,6 +396,7 @@ extension RxStringExtensions on Rx<String> {
   }
 
   /// Convert to uppercase with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryToUpperCase() {
     return RxResult.tryExecute(() {
       value = value.toUpperCase();
@@ -427,6 +404,7 @@ extension RxStringExtensions on Rx<String> {
   }
 
   /// Convert to lowercase with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryToLowerCase() {
     return RxResult.tryExecute(() {
       value = value.toLowerCase();
@@ -434,6 +412,7 @@ extension RxStringExtensions on Rx<String> {
   }
 
   /// Trim with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryTrim() {
     return RxResult.tryExecute(() {
       value = value.trim();
@@ -441,6 +420,7 @@ extension RxStringExtensions on Rx<String> {
   }
 
   /// Replace with error handling
+  @Deprecated(_kTryDeprecated)
   RxResult<void> tryReplace(Pattern from, String replace) {
     return RxResult.tryExecute(() {
       value = value.replaceAll(from, replace);
@@ -448,77 +428,42 @@ extension RxStringExtensions on Rx<String> {
   }
 
   // ============================================================================
-  // CONVENIENCE METHODS (call try* versions internally)
+  // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
 
-  /// Append text (convenience method)
+  /// Append text
   void append(String text) {
-    final result = tryAppend(text);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'String');
-    }
-    // coverage:ignore-end
+    value = value + text;
   }
 
-  /// Prepend text (convenience method)
+  /// Prepend text
   void prepend(String text) {
-    final result = tryPrepend(text);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'String');
-    }
-    // coverage:ignore-end
+    value = text + value;
   }
 
-  /// Clear (convenience method)
+  /// Clear
   void clear() {
-    final result = tryClear();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'String');
-    }
-    // coverage:ignore-end
+    value = '';
   }
 
-  /// Convert to uppercase (convenience method)
+  /// Convert to uppercase
   void toUpperCase() {
-    final result = tryToUpperCase();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'String');
-    }
-    // coverage:ignore-end
+    value = value.toUpperCase();
   }
 
-  /// Convert to lowercase (convenience method)
+  /// Convert to lowercase
   void toLowerCase() {
-    final result = tryToLowerCase();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'String');
-    }
-    // coverage:ignore-end
+    value = value.toLowerCase();
   }
 
-  /// Trim (convenience method)
+  /// Trim
   void trim() {
-    final result = tryTrim();
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'String');
-    }
-    // coverage:ignore-end
+    value = value.trim();
   }
 
-  /// Replace (convenience method)
+  /// Replace
   void replace(Pattern from, String replacement) {
-    final result = tryReplace(from, replacement);
-    // coverage:ignore-start
-    if (result.isFailure) {
-      RxLogger.logError(result.errorOrNull!, context: 'String');
-    }
-    // coverage:ignore-end
+    value = value.replaceAll(from, replacement);
   }
 
   // ============================================================================

@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/reactive/reactive.dart';
 
@@ -313,6 +314,22 @@ void main() {
       map.addListener(() => count++);
       map.clear();
       expect(count, 1);
+    });
+
+    test(
+        'updateKey modifies existing key and supports ifAbsent with notification',
+        () {
+      final map = {'a': 1}.obs();
+      var count = 0;
+      map.addListener(() => count++);
+
+      expect(map.updateKey('a', (v) => v + 10), 11);
+      expect(map['a'], 11);
+      expect(count, 1);
+
+      expect(map.updateKey('b', (v) => v + 1, ifAbsent: () => 42), 42);
+      expect(map['b'], 42);
+      expect(count, 2);
     });
   });
 }
