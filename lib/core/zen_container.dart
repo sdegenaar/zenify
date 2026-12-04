@@ -9,6 +9,7 @@ import '../query/core/zen_query_filter.dart';
 import '../query/core/zen_storage.dart';
 import '../query/logic/zen_mutation.dart';
 import '../query/logic/zen_query.dart';
+import '../query/logic/zen_stream_query.dart';
 import '../query/queue/zen_mutation_queue.dart';
 import '../reactive/core/rx_value.dart';
 import '../testing/zen_test_mode.dart';
@@ -36,8 +37,10 @@ import 'zen_scope.dart';
 class ZenContainer {
   static int _idCounter = 0;
 
-  /// Leak-proof registry of live containers (for DevTools aggregation).
-  /// Uses [WeakReference] so dropped containers are never retained in memory.
+  /// Registry of live containers (for DevTools aggregation).
+  /// Uses [WeakReference] so the registry itself never retains containers;
+  /// always call [dispose] (automatic with `ZenRootScope`) to release
+  /// `WidgetsBinding` lifecycle observers.
   static final List<WeakReference<ZenContainer>> _activeContainers = [];
 
   static final ZenContainer _global = ZenContainer._createGlobal();
@@ -90,10 +93,11 @@ class ZenContainer {
   final Set<ZenScope> _activeScopes = {};
   final Map<String, ZenModule> _modules = {};
   final Map<String, ZenOverride> _overrides = {};
+  final Set<String> _consumedOverrides = {};
   final List<ZenContainerObserver> _observers = [];
 
-  /// Lifecycle manager scoped exclusively to this container.
-  late final ZenLifecycleManager lifecycleManager =
+  /// Lifecycle manager scoped exclusively to this container (exposed via [ZenContainerInternal]).
+  late final ZenLifecycleManager _lifecycleManager =
       ZenLifecycleManager(container: this);
 
   /// Query cache scoped exclusively to this container.
@@ -163,59 +167,6 @@ class ZenContainer {
   // INITIALIZATION
   // ============================================================================
 
-  /// Synchronously wire lifecycle observers, storage, mutation handlers, and
-  /// network connectivity onto this container.
-  ///
-  /// Called automatically at the start of [init] and by `ZenRootScope` before
-  /// `onInit` / `module.register` so persisted queries and offline-aware
-  /// services see storage and connectivity immediately on frame 1.
-  void configureSync({
-    ZenStorage? storage,
-    Map<String, ZenMutationHandler>? mutationHandlers,
-    Stream<bool>? networkStream,
-  }) {
-    _checkNotDisposed('init');
-
-    lifecycleManager.initLifecycleObserver();
-    queryCache.ensureLifecycleObserver();
-
-    if (mutationHandlers != null) {
-      mutationQueue.registerHandlers(mutationHandlers);
-    }
-
-    if (storage != null) {
-      queryCache.setStorage(storage);
-    }
-
-    if (networkStream != null) {
-      setNetworkStream(networkStream);
-    }
-  }
-
-  /// Complete asynchronous container startup (offline mutation queue hydration
-  /// and debug DevTools service extension registration).
-  Future<void> initAsync({
-    ZenStorage? storage,
-    bool registerDevTools = true,
-  }) async {
-    _checkNotDisposed('init');
-
-    await mutationQueue.init(storage);
-
-    if (registerDevTools && kDebugMode) {
-      try {
-        ZenServiceExtensions.registerExtensions();
-        ZenLogger.logDebug('DevTools service extensions registered');
-        // coverage:ignore-start
-      } catch (e) {
-        ZenLogger.logDebug('DevTools extensions not available: $e');
-      }
-      // coverage:ignore-end
-    }
-
-    ZenLogger.logInfo('ZenContainer ($name) initialized');
-  }
-
   /// Initialize this container's lifecycle observer, storage, offline mutation
   /// queue, network stream, and optional DevTools service extensions.
   Future<void> init({
@@ -265,6 +216,17 @@ class ZenContainer {
     return entry is ZenOverride<T> ? entry : null;
   }
 
+  /// Overrides registered on this container that have neither intercepted a
+  /// `put`/`putLazy` registration nor been resolved via `find`/`findOrNull` yet.
+  ///
+  /// Useful as an opt-in assertion in strict unit/widget tests to catch
+  /// misconfigured or dead overrides.
+  List<ZenOverride> get unusedOverrides => List.unmodifiable(
+        _overrides.entries
+            .where((e) => !_consumedOverrides.contains(e.key))
+            .map((e) => e.value),
+      );
+
   /// Register an observer to receive lifecycle and error events from this container.
   void addObserver(ZenContainerObserver observer) {
     _checkNotDisposed('addObserver');
@@ -280,91 +242,6 @@ class ZenContainer {
 
   /// Unmodifiable list of observers currently attached to this container.
   List<ZenContainerObserver> get observers => List.unmodifiable(_observers);
-
-  /// Internal observer dispatch helpers (zero cost when no observers attached).
-  void notifyScopeCreated(ZenScope scope) {
-    if (_observers.isEmpty) return;
-    for (final observer in List<ZenContainerObserver>.of(_observers)) {
-      try {
-        observer.onScopeCreated(scope);
-      } catch (e, s) {
-        ZenLogger.logError(
-            'Error in ZenContainerObserver.onScopeCreated', e, s);
-      }
-    }
-  }
-
-  void notifyScopeDisposed(ZenScope scope) {
-    if (_observers.isEmpty) return;
-    for (final observer in List<ZenContainerObserver>.of(_observers)) {
-      try {
-        observer.onScopeDisposed(scope);
-      } catch (e, s) {
-        ZenLogger.logError(
-            'Error in ZenContainerObserver.onScopeDisposed', e, s);
-      }
-    }
-  }
-
-  void notifyDependencyRegistered(
-    ZenScope scope,
-    Type type,
-    Object? instance, {
-    String? tag,
-  }) {
-    if (_observers.isEmpty) return;
-    for (final observer in List<ZenContainerObserver>.of(_observers)) {
-      try {
-        observer.onDependencyRegistered(scope, type, instance, tag: tag);
-      } catch (e, s) {
-        ZenLogger.logError(
-            'Error in ZenContainerObserver.onDependencyRegistered', e, s);
-      }
-    }
-  }
-
-  void notifyDependencyDeleted(
-    ZenScope scope,
-    Type type, {
-    String? tag,
-  }) {
-    if (_observers.isEmpty) return;
-    for (final observer in List<ZenContainerObserver>.of(_observers)) {
-      try {
-        observer.onDependencyDeleted(scope, type, tag: tag);
-      } catch (e, s) {
-        ZenLogger.logError(
-            'Error in ZenContainerObserver.onDependencyDeleted', e, s);
-      }
-    }
-  }
-
-  void notifyQueryError(ZenQuery query, Object error, StackTrace stackTrace) {
-    if (_observers.isEmpty) return;
-    for (final observer in List<ZenContainerObserver>.of(_observers)) {
-      try {
-        observer.onQueryError(query, error, stackTrace);
-      } catch (e, s) {
-        ZenLogger.logError('Error in ZenContainerObserver.onQueryError', e, s);
-      }
-    }
-  }
-
-  void notifyMutationError(
-    ZenMutation mutation,
-    Object error,
-    StackTrace stackTrace,
-  ) {
-    if (_observers.isEmpty) return;
-    for (final observer in List<ZenContainerObserver>.of(_observers)) {
-      try {
-        observer.onMutationError(mutation, error, stackTrace);
-      } catch (e, s) {
-        ZenLogger.logError(
-            'Error in ZenContainerObserver.onMutationError', e, s);
-      }
-    }
-  }
 
   // ============================================================================
   // SCOPE MANAGEMENT
@@ -424,18 +301,6 @@ class ZenContainer {
         _collectScopesRecursively(child, collection);
       }
     }
-  }
-
-  /// Internal scope registration hook called by [ZenScope].
-  void registerScope(ZenScope scope) {
-    _activeScopes.add(scope);
-    notifyScopeCreated(scope);
-  }
-
-  /// Internal scope unregistration hook called by [ZenScope.dispose].
-  void unregisterScope(ZenScope scope) {
-    _activeScopes.remove(scope);
-    notifyScopeDisposed(scope);
   }
 
   /// Clears tracked active scopes on this container.
@@ -521,11 +386,6 @@ class ZenContainer {
     ZenLogger.logInfo('✅ All ${loadOrder.length} modules loaded successfully');
   }
 
-  /// Record a [module] registered directly on this container (used by `ZenRootScope`).
-  void trackModule(ZenModule module) {
-    _modules[module.name] = module;
-  }
-
   /// Get a registered module by [name] in this container.
   ZenModule? getModule(String name) => _modules[name];
 
@@ -589,10 +449,6 @@ class ZenContainer {
   /// Reactive: `true` if any mutation in this container is currently running.
   bool get isMutating => activeMutations.value > 0;
 
-  /// Internal reactive counter for mutations with [mutationKey].
-  RxInt mutationCounterForKey(String mutationKey) =>
-      _activeMutationsByKey.putIfAbsent(mutationKey, () => RxInt(0));
-
   /// Reactive: `true` if a mutation with [mutationKey] is currently running.
   bool isMutatingKey(String mutationKey) =>
       mutationCounterForKey(mutationKey).value > 0;
@@ -613,8 +469,289 @@ class ZenContainer {
   }
 
   // ============================================================================
-  // QUERY CONSUMER TRACKING
+  // TESTING, RESET & DISPOSAL
   // ============================================================================
+
+  /// Enter test mode scoped to this container.
+  ZenTestMode testMode() => ZenTestMode.forContainer(this);
+
+  /// Reset all runtime state on this container while keeping it reusable.
+  void reset() {
+    _modules.clear();
+    _consumedOverrides.clear();
+    _lifecycleManager.dispose();
+    queryCache.reset();
+    mutationQueue.reset();
+    resetConsumerTracking();
+    resetActiveCounters();
+
+    if (_rootScope != null && !_rootScope!.isDisposed) {
+      _rootScope!.dispose();
+    }
+    _rootScope = null;
+
+    // Dispose any standalone scopes owned by this container
+    for (final scope in List<ZenScope>.of(_activeScopes)) {
+      if (!scope.isDisposed) {
+        scope.dispose();
+      }
+    }
+    _activeScopes.clear();
+
+    if (identical(this, _global)) {
+      _overrides.clear();
+      _observers.clear();
+    }
+  }
+
+  /// Permanently dispose this container and all owned scopes, caches, queues,
+  /// and lifecycle observers.
+  ///
+  /// Calling [dispose] on [ZenContainer.global] performs [reset] instead so the
+  /// global static facade remains usable.
+  void dispose() {
+    if (identical(this, _global)) {
+      reset();
+      return;
+    }
+    if (_isDisposed) return;
+
+    reset();
+    activeFetches.dispose();
+    activeMutations.dispose();
+    _overrides.clear();
+    _consumedOverrides.clear();
+    _observers.clear();
+    _isDisposed = true;
+
+    _activeContainers.removeWhere((ref) {
+      final target = ref.target;
+      return target == null || identical(target, this);
+    });
+  }
+}
+
+/// Internal plumbing hooks for [ZenContainer], used across `package:zenify`.
+/// Hidden from public barrel exports (`zenify.dart` and `core.dart`).
+extension ZenContainerInternal on ZenContainer {
+  /// Lifecycle manager scoped exclusively to this container.
+  ZenLifecycleManager get lifecycleManager => _lifecycleManager;
+
+  /// Synchronously wire lifecycle observers, storage, mutation handlers, and
+  /// network connectivity onto this container.
+  void configureSync({
+    ZenStorage? storage,
+    Map<String, ZenMutationHandler>? mutationHandlers,
+    Stream<bool>? networkStream,
+  }) {
+    _checkNotDisposed('init');
+
+    _lifecycleManager.initLifecycleObserver();
+    queryCache.ensureLifecycleObserver();
+
+    if (mutationHandlers != null) {
+      mutationQueue.registerHandlers(mutationHandlers);
+    }
+
+    if (storage != null) {
+      queryCache.setStorage(storage);
+    }
+
+    if (networkStream != null) {
+      setNetworkStream(networkStream);
+    }
+  }
+
+  /// Complete asynchronous container startup (offline mutation queue hydration
+  /// and debug DevTools service extension registration).
+  Future<void> initAsync({
+    ZenStorage? storage,
+    bool registerDevTools = true,
+  }) async {
+    _checkNotDisposed('init');
+
+    await mutationQueue.init(storage);
+
+    if (registerDevTools && kDebugMode) {
+      try {
+        ZenServiceExtensions.registerExtensions();
+        ZenLogger.logDebug('DevTools service extensions registered');
+        // coverage:ignore-start
+      } catch (e) {
+        ZenLogger.logDebug('DevTools extensions not available: $e');
+      }
+      // coverage:ignore-end
+    }
+
+    ZenLogger.logInfo('ZenContainer ($name) initialized');
+  }
+
+  /// Record a [module] registered directly on this container (used by `ZenRootScope`).
+  void trackModule(ZenModule module) {
+    _modules[module.name] = module;
+  }
+
+  /// Mark an override key as consumed by interception or lookup.
+  void markOverrideConsumed(String overrideKey) {
+    _consumedOverrides.add(overrideKey);
+  }
+
+  /// In debug mode, warn when [instance] is registered under a concrete subtype
+  /// while a supertype override with matching [tag] exists on this container.
+  void checkSupertypeOverrideMismatch(
+    Type registeredType,
+    Object? instance, {
+    String? tag,
+  }) {
+    if (!kDebugMode || _overrides.isEmpty || instance == null) return;
+    for (final override in _overrides.values) {
+      if (override.tag == tag &&
+          override.targetType != registeredType &&
+          override.matchesSupertypeOf(instance)) {
+        ZenLogger.logWarning(
+          'ZenOverride mismatch in container "$name": registered $registeredType'
+          '${tag != null ? ' (tag: $tag)' : ''}, which implements overridden '
+          'type ${override.targetType}. Did you mean '
+          'scope.put<${override.targetType}>(...)?',
+        );
+      }
+    }
+  }
+
+  /// Internal scope registration hook called by [ZenScope].
+  void registerScope(ZenScope scope) {
+    _activeScopes.add(scope);
+    notifyScopeCreated(scope);
+  }
+
+  /// Internal scope unregistration hook called by [ZenScope.dispose].
+  void unregisterScope(ZenScope scope) {
+    _activeScopes.remove(scope);
+    notifyScopeDisposed(scope);
+  }
+
+  void notifyScopeCreated(ZenScope scope) {
+    if (_observers.isEmpty) return;
+    for (final observer in List<ZenContainerObserver>.of(_observers)) {
+      try {
+        observer.onScopeCreated(scope);
+      } catch (e, s) {
+        ZenLogger.logError(
+            'Error in ZenContainerObserver.onScopeCreated', e, s);
+      }
+    }
+  }
+
+  void notifyScopeDisposed(ZenScope scope) {
+    if (_observers.isEmpty) return;
+    for (final observer in List<ZenContainerObserver>.of(_observers)) {
+      try {
+        observer.onScopeDisposed(scope);
+      } catch (e, s) {
+        ZenLogger.logError(
+            'Error in ZenContainerObserver.onScopeDisposed', e, s);
+      }
+    }
+  }
+
+  void notifyDependencyRegistered(
+    ZenScope scope,
+    Type type,
+    Object? instance, {
+    String? tag,
+  }) {
+    if (_observers.isEmpty) return;
+    for (final observer in List<ZenContainerObserver>.of(_observers)) {
+      try {
+        observer.onDependencyRegistered(scope, type, instance, tag: tag);
+      } catch (e, s) {
+        ZenLogger.logError(
+            'Error in ZenContainerObserver.onDependencyRegistered', e, s);
+      }
+    }
+  }
+
+  void notifyDependencyDeleted(
+    ZenScope scope,
+    Type type, {
+    String? tag,
+  }) {
+    if (_observers.isEmpty) return;
+    for (final observer in List<ZenContainerObserver>.of(_observers)) {
+      try {
+        observer.onDependencyDeleted(scope, type, tag: tag);
+      } catch (e, s) {
+        ZenLogger.logError(
+            'Error in ZenContainerObserver.onDependencyDeleted', e, s);
+      }
+    }
+  }
+
+  void notifyQueryError(ZenQuery query, Object error, StackTrace stackTrace) {
+    if (_observers.isEmpty) return;
+    for (final observer in List<ZenContainerObserver>.of(_observers)) {
+      try {
+        observer.onQueryError(query, error, stackTrace);
+      } catch (e, s) {
+        ZenLogger.logError('Error in ZenContainerObserver.onQueryError', e, s);
+      }
+    }
+  }
+
+  void notifyStreamQueryError(
+    ZenStreamQuery query,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    if (_observers.isEmpty) return;
+    for (final observer in List<ZenContainerObserver>.of(_observers)) {
+      try {
+        observer.onStreamQueryError(query, error, stackTrace);
+      } catch (e, s) {
+        ZenLogger.logError(
+            'Error in ZenContainerObserver.onStreamQueryError', e, s);
+      }
+    }
+  }
+
+  void notifyMutationError(
+    ZenMutation mutation,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    if (_observers.isEmpty) return;
+    for (final observer in List<ZenContainerObserver>.of(_observers)) {
+      try {
+        observer.onMutationError(mutation, error, stackTrace);
+      } catch (e, s) {
+        ZenLogger.logError(
+            'Error in ZenContainerObserver.onMutationError', e, s);
+      }
+    }
+  }
+
+  /// Internal reactive counter for mutations with [mutationKey].
+  RxInt mutationCounterForKey(String mutationKey) =>
+      _activeMutationsByKey.putIfAbsent(mutationKey, () => RxInt(0));
+
+  /// Safely decrement [activeFetches], guarding against disposal and reset underflow.
+  void decrementActiveFetches() {
+    if (_isDisposed || activeFetches.isDisposed) return;
+    final next = activeFetches.value - 1;
+    activeFetches.value = next > 0 ? next : 0;
+  }
+
+  /// Safely decrement [activeMutations] (and optional per-key counter),
+  /// guarding against disposal and reset underflow.
+  void decrementActiveMutations([RxInt? keyCounter]) {
+    if (_isDisposed || activeMutations.isDisposed) return;
+    final next = activeMutations.value - 1;
+    activeMutations.value = next > 0 ? next : 0;
+    if (keyCounter != null && !keyCounter.isDisposed) {
+      final nextKey = keyCounter.value - 1;
+      keyCounter.value = nextKey > 0 ? nextKey : 0;
+    }
+  }
 
   /// Acquire or share a consumer-managed [ZenQuery] in this container.
   ZenQuery<T> acquireConsumerQuery<T>({
@@ -665,65 +802,5 @@ class ZenContainer {
   void resetConsumerTracking() {
     _consumerRefCounts.clear();
     _consumerCreatedQueries.clear();
-  }
-
-  // ============================================================================
-  // TESTING, RESET & DISPOSAL
-  // ============================================================================
-
-  /// Enter test mode scoped to this container.
-  ZenTestMode testMode() => ZenTestMode.forContainer(this);
-
-  /// Reset all runtime state on this container while keeping it reusable.
-  void reset() {
-    _modules.clear();
-    lifecycleManager.dispose();
-    queryCache.reset();
-    mutationQueue.reset();
-    resetConsumerTracking();
-    resetActiveCounters();
-
-    if (_rootScope != null && !_rootScope!.isDisposed) {
-      _rootScope!.dispose();
-    }
-    _rootScope = null;
-
-    // Dispose any standalone scopes owned by this container
-    for (final scope in List<ZenScope>.of(_activeScopes)) {
-      if (!scope.isDisposed) {
-        scope.dispose();
-      }
-    }
-    _activeScopes.clear();
-
-    if (identical(this, _global)) {
-      _overrides.clear();
-      _observers.clear();
-    }
-  }
-
-  /// Permanently dispose this container and all owned scopes, caches, queues,
-  /// and lifecycle observers.
-  ///
-  /// Calling [dispose] on [ZenContainer.global] performs [reset] instead so the
-  /// global static facade remains usable.
-  void dispose() {
-    if (identical(this, _global)) {
-      reset();
-      return;
-    }
-    if (_isDisposed) return;
-
-    reset();
-    activeFetches.dispose();
-    activeMutations.dispose();
-    _overrides.clear();
-    _observers.clear();
-    _isDisposed = true;
-
-    _activeContainers.removeWhere((ref) {
-      final target = ref.target;
-      return target == null || identical(target, this);
-    });
   }
 }

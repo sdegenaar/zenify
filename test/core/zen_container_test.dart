@@ -630,6 +630,57 @@ void main() {
     });
 
     test(
+        'mid-flight container.reset() never underflows activeFetches or activeMutations below zero',
+        () async {
+      final container = ZenContainer(name: 'ResetUnderflow')
+        ..queryCache.configureForTesting(useRealTimers: false);
+
+      final qGate = Completer<String>();
+      final pGate = Completer<String>();
+      final mGate = Completer<String>();
+
+      final q = ZenQuery<String>(
+        queryKey: 'u:q',
+        container: container,
+        fetcher: (_) => qGate.future,
+        config: const ZenQueryConfig(refetchOnMount: RefetchBehavior.never),
+      );
+      final m = ZenMutation<String, String>(
+        mutationKey: 'u:m',
+        container: container,
+        mutationFn: (_) => mGate.future,
+      );
+
+      final qFut = q.fetch().catchError((_) => '');
+      final pFut = container.queryCache.prefetch<String>(
+        queryKey: 'u:p',
+        fetcher: () => pGate.future,
+      );
+      final mFut = m.mutate('go');
+
+      expect(container.activeFetches.value, 2);
+      expect(container.activeMutations.value, 1);
+
+      // Reset counters to 0 while fetches & mutation are in-flight
+      container.reset();
+      expect(container.activeFetches.value, 0);
+      expect(container.activeMutations.value, 0);
+
+      // Completing them afterwards must clamp at 0 (never -1)
+      qGate.complete('ok');
+      pGate.complete('ok');
+      mGate.complete('ok');
+      await Future.wait<void>([qFut, pFut, mFut]);
+
+      expect(container.activeFetches.value, 0);
+      expect(container.activeMutations.value, 0);
+
+      if (!q.isDisposed) q.dispose();
+      if (!m.isDisposed) m.dispose();
+      container.dispose();
+    });
+
+    test(
         'ZenController optimistic mutation factories bind to owning container even in late final fields',
         () async {
       final c1 = ZenContainer(name: 'CtrlMut1')

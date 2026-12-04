@@ -280,13 +280,7 @@ class ZenMutation<TData, TVariables> extends ZenController {
 
       return null;
     } finally {
-      if (!container.isDisposed) {
-        container.activeMutations.value--;
-        if (keyCounter != null && !keyCounter.isDisposed) {
-          final next = keyCounter.value - 1;
-          keyCounter.value = next > 0 ? next : 0;
-        }
-      }
+      container.decrementActiveMutations(keyCounter);
     }
   }
 

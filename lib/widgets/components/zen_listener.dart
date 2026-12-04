@@ -9,6 +9,12 @@ import 'package:flutter/widgets.dart';
 /// emits a change matching [listenWhen] — **without rebuilding [child]**.
 /// Ideal for one-off UI side effects such as navigation, dialogs, and toasts.
 ///
+/// > **Note on mutable `Rx` collections (`RxList`, `RxMap`, `RxSet`):**
+/// > In-place mutations (`list.add(x)`) notify with the same collection
+/// > reference, so `previous` and `current` in [listenWhen] will be identical.
+/// > For collection transitions, listen to an immutable `Rx<List<T>>` or derive
+/// > a scalar `RxComputed` (e.g. `computed(() => items.length)`).
+///
 /// Example:
 /// ```dart
 /// ZenListener<String?>(

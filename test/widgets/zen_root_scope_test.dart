@@ -245,7 +245,7 @@ void main() {
 
       await tester.pumpWidget(
         TestApp(
-          home: ZenRootScope(
+          home: ZenRootScope.value(
             container: external,
             child: Builder(
               builder: (context) =>
@@ -264,26 +264,13 @@ void main() {
       external.dispose();
     });
 
-    test('asserts when external container is mixed with self-init params', () {
-      final external = ZenContainer(name: 'Conflict');
-      expect(
-        () => ZenRootScope(
-          container: external,
-          onInit: (_) {},
-          child: const SizedBox.shrink(),
-        ),
-        throwsAssertionError,
-      );
-      external.dispose();
-    });
-
     testWidgets('didUpdateWidget swaps container cleanly', (tester) async {
       final c1 = ZenContainer(name: 'Swap1')..put<String>('from-c1');
       final c2 = ZenContainer(name: 'Swap2')..put<String>('from-c2');
 
       await tester.pumpWidget(
         TestApp(
-          home: ZenRootScope(
+          home: ZenRootScope.value(
             container: c1,
             child: Builder(
               builder: (context) =>
@@ -296,7 +283,7 @@ void main() {
 
       await tester.pumpWidget(
         TestApp(
-          home: ZenRootScope(
+          home: ZenRootScope.value(
             container: c2,
             child: Builder(
               builder: (context) =>
@@ -674,7 +661,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        TestApp(home: ZenRootScope(container: c1, child: consumer)),
+        TestApp(home: ZenRootScope.value(container: c1, child: consumer)),
       );
       await tester.pumpAndSettle();
       expect(find.text('val:from-c1'), findsOneWidget);
@@ -682,7 +669,7 @@ void main() {
       // Swap container while c2's fetch is still pending — keepPreviousData
       // keeps showing c1's data without crashing on premature disposal
       await tester.pumpWidget(
-        TestApp(home: ZenRootScope(container: c2, child: consumer)),
+        TestApp(home: ZenRootScope.value(container: c2, child: consumer)),
       );
       expect(find.text('val:from-c1'), findsOneWidget);
 
@@ -715,13 +702,13 @@ void main() {
       );
 
       await tester.pumpWidget(
-        TestApp(home: ZenRootScope(container: c1, child: consumer)),
+        TestApp(home: ZenRootScope.value(container: c1, child: consumer)),
       );
       await tester.pumpAndSettle();
       expect(find.text('val:from-c1'), findsOneWidget);
 
       await tester.pumpWidget(
-        TestApp(home: ZenRootScope(container: c2, child: consumer)),
+        TestApp(home: ZenRootScope.value(container: c2, child: consumer)),
       );
       await tester.pumpAndSettle();
       expect(find.text('val:from-c2'), findsOneWidget);
@@ -729,6 +716,142 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       c1.dispose();
       c2.dispose();
+    });
+
+    testWidgets(
+        'ZenRootScope above Navigator propagates container & overrides to pushed ZenRoute',
+        (tester) async {
+      ZenContainer? rootContainer;
+      ZenContainer? pushedContainer;
+
+      await tester.pumpWidget(
+        ZenRootScope(
+          name: 'AboveNavigator',
+          registerDevTools: false,
+          modules: [_BaseModule([])],
+          overrides: [
+            ZenOverride.value<_GreetingRepo>(_FakeGreetingRepo('nav-override')),
+          ],
+          child: TestApp(
+            home: Builder(
+              builder: (context) {
+                rootContainer = context.zenContainerRequired;
+                return TestButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      TestPageRoute<void>(
+                        builder: (_) => ZenRoute(
+                          moduleBuilder: () => _RouteModule('Pushed'),
+                          page: Builder(
+                            builder: (innerCtx) {
+                              pushedContainer = innerCtx.zenContainerRequired;
+                              return Text(
+                                innerCtx.zenScopeRequired
+                                    .find<String>(tag: 'routeMsg'),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Push'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Push'));
+      await tester.pumpAndSettle();
+
+      expect(pushedContainer, same(rootContainer));
+      expect(find.text('Pushed:nav-override'), findsOneWidget);
+    });
+
+    testWidgets(
+        'unmounting ZenRootScope mid-flight safely finishes query, infiniteQuery, prefetch, mutation & streamQuery',
+        (tester) async {
+      final queryGate = Completer<String>();
+      final infiniteGate = Completer<String>();
+      final prefetchGate = Completer<String>();
+      final mutationGate = Completer<String>();
+      final streamCtrl = StreamController<int>.broadcast();
+
+      late ZenContainer captured;
+      late ZenQuery<String> q;
+      late ZenInfiniteQuery<String> inf;
+      late ZenMutation<String, String> mut;
+      late ZenStreamQuery<int> sq;
+
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenRootScope(
+            name: 'MidFlightDispose',
+            registerDevTools: false,
+            onInit: (c) {
+              captured = c;
+              c.queryCache.configureForTesting(useRealTimers: false);
+            },
+            child: const Text('Active'),
+          ),
+        ),
+      );
+
+      q = ZenQuery<String>(
+        queryKey: 'race:q',
+        container: captured,
+        fetcher: (_) => queryGate.future,
+        config: const ZenQueryConfig(refetchOnMount: RefetchBehavior.never),
+      );
+      inf = ZenInfiniteQuery<String>(
+        queryKey: 'race:inf',
+        container: captured,
+        infiniteFetcher: (_, __) => infiniteGate.future,
+        getNextPageParam: (_, __) => 2,
+        initialPageParam: 1,
+        config: const ZenQueryConfig(refetchOnMount: RefetchBehavior.never),
+      );
+      mut = ZenMutation<String, String>(
+        mutationKey: 'race:mut',
+        container: captured,
+        mutationFn: (_) => mutationGate.future,
+      );
+      sq = ZenStreamQuery<int>(
+        queryKey: 'race:sq',
+        container: captured,
+        streamFn: () => streamCtrl.stream,
+      );
+
+      final qFut = q.fetch().catchError((_) => '');
+      final infFut = inf.fetch().catchError((_) => <String>[]);
+      final preFut = captured.queryCache.prefetch<String>(
+        queryKey: 'race:pre',
+        fetcher: () => prefetchGate.future,
+      );
+      final mutFut = mut.mutate('x');
+
+      // Unmount ZenRootScope while ALL operations are mid-flight
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(captured.isDisposed, true);
+
+      // Complete all pending async operations after container disposal
+      queryGate.complete('done');
+      infiniteGate.complete('p1');
+      prefetchGate.complete('prefetched');
+      mutationGate.complete('saved');
+      streamCtrl.add(1);
+      streamCtrl.addError(StateError('late stream error'));
+
+      await Future.wait<void>([qFut, infFut, preFut, mutFut]);
+      await streamCtrl.close();
+
+      // Clean up standalone instances not attached to a scope
+      if (!q.isDisposed) q.dispose();
+      if (!inf.isDisposed) inf.dispose();
+      if (!mut.isDisposed) mut.dispose();
+      if (!sq.isDisposed) sq.dispose();
     });
   });
 }

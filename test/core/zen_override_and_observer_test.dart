@@ -1,4 +1,5 @@
 // test/core/zen_override_and_observer_test.dart
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -68,6 +69,15 @@ class _RecordingObserver extends ZenContainerObserver {
   }
 
   @override
+  void onStreamQueryError(
+    ZenStreamQuery query,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    events.add('streamErr:${query.queryKey}:$error');
+  }
+
+  @override
   void onMutationError(
     ZenMutation mutation,
     Object error,
@@ -100,6 +110,14 @@ class _ThrowingObserver extends ZenContainerObserver {
   @override
   void onQueryError(ZenQuery query, Object error, StackTrace stackTrace) =>
       throw StateError('boom queryErr');
+
+  @override
+  void onStreamQueryError(
+    ZenStreamQuery query,
+    Object error,
+    StackTrace stackTrace,
+  ) =>
+      throw StateError('boom streamErr');
 
   @override
   void onMutationError(
@@ -258,6 +276,50 @@ void main() {
       expect(container.hasOverrides, false);
       expect(container.hasOverride<_Api>(), false);
       expect(container.findOverride<_Api>(), isNull);
+      expect(container.unusedOverrides, isEmpty);
+      container.dispose();
+    });
+
+    test(
+        'tracks unusedOverrides and warns on concrete-subtype registration mismatch',
+        () {
+      final usedOverride = ZenOverride.value<_Api>(_FakeApi('used'));
+      final taggedUnused =
+          ZenOverride.value<_Api>(_FakeApi('tagged'), tag: 'v2');
+      final unusedOverride = ZenOverride.value<int>(99);
+
+      final container = ZenContainer(
+        name: 'OverrideDiagnostics',
+        overrides: [usedOverride, taggedUnused, unusedOverride],
+      );
+
+      // Initially all 3 overrides are unused
+      expect(
+        container.unusedOverrides,
+        containsAll([usedOverride, taggedUnused, unusedOverride]),
+      );
+
+      // Registering concrete subtype _ProdApi instead of _Api triggers debug
+      // supertype-mismatch warning (both eager put and lazy putLazy)
+      final child = container.createScope(name: 'MismatchScope');
+      child.put(_ProdApi());
+      child.putLazy(() => _ProdApi(), tag: 'v2');
+      child.find<_ProdApi>(tag: 'v2');
+
+      // Reading via find<_Api>() consumes usedOverride
+      expect(container.find<_Api>().fetch(), 'used');
+      expect(container.unusedOverrides, isNot(contains(usedOverride)));
+      expect(container.unusedOverrides,
+          containsAll([taggedUnused, unusedOverride]));
+
+      // Intercepting putLazy consumes taggedUnused
+      child.putLazy<_Api>(() => _ProdApi(), tag: 'v2');
+      expect(container.unusedOverrides, [unusedOverride]);
+
+      // Reset clears consumption state while preserving overrides
+      container.reset();
+      expect(container.unusedOverrides.length, 3);
+
       container.dispose();
     });
   });
@@ -319,6 +381,22 @@ void main() {
         await failingInfinite.fetch();
       } catch (_) {}
 
+      // Failing stream query (stream error + synchronous streamFn throw)
+      final sc = StreamController<String>.broadcast();
+      final streamErrQuery = ZenStreamQuery<String>(
+        queryKey: 'broken:stream',
+        container: container,
+        streamFn: () => sc.stream,
+      );
+      sc.addError(Exception('stream-boom'));
+      await Future<void>.delayed(Duration.zero);
+
+      final syncFailStream = ZenStreamQuery<String>(
+        queryKey: 'broken:streamSync',
+        container: container,
+        streamFn: () => throw Exception('stream-sync-boom'),
+      );
+
       // Failing mutation
       final failingMut = ZenMutation<String, String>(
         mutationKey: 'broken:mut',
@@ -346,6 +424,18 @@ void main() {
       );
       expect(
         recorder.events.any((e) =>
+            e.startsWith('streamErr:broken:stream:') &&
+            e.contains('stream-boom')),
+        true,
+      );
+      expect(
+        recorder.events.any((e) =>
+            e.startsWith('streamErr:broken:streamSync:') &&
+            e.contains('stream-sync-boom')),
+        true,
+      );
+      expect(
+        recorder.events.any((e) =>
             e.startsWith('mutErr:broken:mut:') && e.contains('mut-boom')),
         true,
       );
@@ -357,6 +447,9 @@ void main() {
       container.put<double>(3.14);
       expect(recorder.events.length, countBefore);
 
+      await sc.close();
+      streamErrQuery.dispose();
+      syncFailStream.dispose();
       failingQuery.dispose();
       failingInfinite.dispose();
       failingMut.dispose();
@@ -391,6 +484,12 @@ void main() {
         await q.fetch();
       } catch (_) {}
 
+      final sq = ZenStreamQuery<String>(
+        queryKey: 'sq:err',
+        container: container,
+        streamFn: () => throw Exception('sqfail'),
+      );
+
       final m = ZenMutation<String, String>(
         mutationKey: 'm:err',
         container: container,
@@ -404,8 +503,13 @@ void main() {
       expect(recorder.events, contains('dep+:String'));
       expect(recorder.events, contains('dep-:String'));
       expect(recorder.events.any((e) => e.startsWith('queryErr:q:err:')), true);
+      expect(
+        recorder.events.any((e) => e.startsWith('streamErr:sq:err:')),
+        true,
+      );
       expect(recorder.events.any((e) => e.startsWith('mutErr:m:err:')), true);
 
+      sq.dispose();
       q.dispose();
       m.dispose();
       container.dispose();

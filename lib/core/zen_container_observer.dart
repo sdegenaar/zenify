@@ -1,6 +1,7 @@
 // lib/core/zen_container_observer.dart
 import 'zen_scope.dart';
 import '../query/logic/zen_query.dart';
+import '../query/logic/zen_stream_query.dart';
 import '../query/logic/zen_mutation.dart';
 
 /// Structured observability hook for a `ZenContainer` / `ZenRootScope`.
@@ -51,8 +52,15 @@ abstract class ZenContainerObserver {
     String? tag,
   }) {}
 
-  /// Called when a [ZenQuery] in the observed container fails after retries.
+  /// Called when a [ZenQuery] (or `ZenInfiniteQuery`) in the observed container fails after retries.
   void onQueryError(ZenQuery query, Object error, StackTrace stackTrace) {}
+
+  /// Called when a [ZenStreamQuery] in the observed container emits a stream or subscription error.
+  void onStreamQueryError(
+    ZenStreamQuery query,
+    Object error,
+    StackTrace stackTrace,
+  ) {}
 
   /// Called when a [ZenMutation] in the observed container fails after retries.
   void onMutationError(

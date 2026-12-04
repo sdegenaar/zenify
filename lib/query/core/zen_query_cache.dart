@@ -641,6 +641,10 @@ class ZenQueryCache {
     try {
       final data = await deduplicateFetch(normalizedKey, fetcher);
 
+      if (_owner.isDisposed) {
+        return data;
+      }
+
       // Determine cache time
       final query = _queries[normalizedKey];
       final effectiveCacheTime = cacheTime ??
@@ -653,7 +657,7 @@ class ZenQueryCache {
       ZenLogger.logWarning('Prefetch failed for $normalizedKey: $e');
       return null;
     } finally {
-      _owner.activeFetches.value--;
+      _owner.decrementActiveFetches();
     }
   }
 

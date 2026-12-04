@@ -5,6 +5,7 @@ import '../controllers/zen_service.dart';
 import 'zen_container.dart';
 import 'zen_exception.dart';
 import 'zen_logger.dart';
+import 'zen_override.dart';
 
 /// Internal record pairing a lazy factory function with its permanence tracking key.
 class _FactoryEntry {
@@ -124,16 +125,18 @@ class ZenScope {
 
     final override = container.findOverride<T>(tag: tag);
     if (override != null) {
+      container.markOverrideConsumed(override.overrideKey);
       return override.resolvePut(this);
     }
 
-    return putDirect<T>(instance, tag: tag, isPermanent: isPermanent);
+    if (container.hasOverrides) {
+      container.checkSupertypeOverrideMismatch(T, instance, tag: tag);
+    }
+
+    return _putDirect<T>(instance, tag: tag, isPermanent: isPermanent);
   }
 
-  /// Register a dependency directly without consulting container overrides.
-  ///
-  /// @nodoc - Internal API used by `ZenOverride`.
-  T putDirect<T>(T instance, {String? tag, bool? isPermanent}) {
+  T _putDirect<T>(T instance, {String? tag, bool? isPermanent}) {
     // Auto-initialize ZenController instances (ZenService extends ZenController)
     if (instance is ZenController) {
       instance.attachContainer(container);
@@ -215,11 +218,12 @@ class ZenScope {
 
     final override = container.findOverride<T>(tag: tag);
     if (override != null) {
+      container.markOverrideConsumed(override.overrideKey);
       override.resolvePutLazy(this);
       return;
     }
 
-    putLazyDirect<T>(
+    _putLazyDirect<T>(
       factory,
       tag: tag,
       isPermanent: isPermanent,
@@ -227,10 +231,7 @@ class ZenScope {
     );
   }
 
-  /// Register a lazy factory directly without consulting container overrides.
-  ///
-  /// @nodoc - Internal API used by `ZenOverride`.
-  void putLazyDirect<T>(
+  void _putLazyDirect<T>(
     T Function() factory, {
     String? tag,
     bool isPermanent = false,
@@ -291,6 +292,12 @@ class ZenScope {
     // First try in this scope
     final result = findInThisScope<T>(tag: tag);
     if (result != null) {
+      if (container.hasOverrides) {
+        final override = container.findOverride<T>(tag: tag);
+        if (override != null) {
+          container.markOverrideConsumed(override.overrideKey);
+        }
+      }
       return result;
     }
 
@@ -930,6 +937,10 @@ class ZenScope {
 
     container.notifyDependencyRegistered(this, T, instance, tag: tag);
 
+    if (container.hasOverrides && !container.hasOverride<T>(tag: tag)) {
+      container.checkSupertypeOverrideMismatch(T, instance, tag: tag);
+    }
+
     ZenLogger.logDebug(
         'Created ${isSingleton ? 'lazy' : 'factory'} instance for $T${tag != null ? ' with tag $tag' : ''}');
 
@@ -945,4 +956,26 @@ class ZenScope {
         'lazy dependencies: ${_factories.length}, '
         'children: ${_childScopes.length}}';
   }
+}
+
+/// Internal registration hooks for [ZenScope], used by `ZenOverride`.
+/// Hidden from public barrel exports (`zenify.dart` and `core.dart`).
+extension ZenScopeInternal on ZenScope {
+  /// Register a dependency directly without consulting container overrides.
+  T putDirect<T>(T instance, {String? tag, bool? isPermanent}) =>
+      _putDirect<T>(instance, tag: tag, isPermanent: isPermanent);
+
+  /// Register a lazy factory directly without consulting container overrides.
+  void putLazyDirect<T>(
+    T Function() factory, {
+    String? tag,
+    bool isPermanent = false,
+    bool alwaysNew = false,
+  }) =>
+      _putLazyDirect<T>(
+        factory,
+        tag: tag,
+        isPermanent: isPermanent,
+        alwaysNew: alwaysNew,
+      );
 }

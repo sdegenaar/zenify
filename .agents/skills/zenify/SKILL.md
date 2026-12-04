@@ -424,7 +424,7 @@ ShellRoute(
 
 | Widget | Role | When to Use |
 | :--- | :--- | :--- |
-| `ZenRootScope` | Root — owns/borrows `ZenContainer` + `rootScope` | App root, multi-root apps, isolated widget tests |
+| `ZenRootScope` / `.value` | Root — owns or borrows `ZenContainer` + `rootScope` | App root, multi-root apps, isolated widget tests |
 | `ZenProvider` | Provide — scope from a module | Multi-controller feature roots |
 | `ZenProvider.create<T>` | Provide — single controller | Simple single-controller pages |
 | `ZenRoute` | Provide — scope + route lifecycle | GoRouter / Navigator routes |
@@ -488,9 +488,9 @@ ShellRoute(
 ## 12. Key Verified V3.0 Behaviours
 
 1. `scope.find<T>()` returns **non-nullable `T`** (throws `ZenDependencyNotFoundException` if missing) and walks the parent chain upward. Use `scope.findOrNull<T>()` for optional lookup. `scope.require<T>()` aliases `scope.find<T>()`. `scope.exists<T>()` is side-effect-free and never instantiates lazy factories.
-2. `ZenRootScope` owns (or borrows) an isolated `ZenContainer` and exposes both `context.zenContainer` and `container.rootScope` (`context.zenScope`). `Zen.*` is a thin static facade over `ZenContainer.global`.
+2. `ZenRootScope` owns (or `ZenRootScope.value(container: ...)` borrows) an isolated `ZenContainer` and exposes both `context.zenContainer` and `container.rootScope` (`context.zenScope`). `Zen.*` is a thin static facade over `ZenContainer.global`. Configuration params (`modules`, `overrides`, `observers`, `storage`) are read once on mount; pass `loading:` if frame-1 widgets depend on async `module.onInit()`.
 3. `ZenRoute` connects to nearest ancestor scope → `ZenRootScope.maybeOf(context)?.rootScope` → `Zen.rootScope` fallback — root services are accessible via `scope.find<T>()` inside `register()`.
-4. `ZenOverride.value<T>()` / `ZenOverride.lazy<T>()` intercept `put`/`putLazy` across root and nested scopes (including skipping `ZenProvider.create` factories) without disposing shared root overrides when child scopes pop.
+4. `ZenOverride.value<T>()` / `ZenOverride.lazy<T>()` intercept `put`/`putLazy` across root and nested scopes (including skipping `ZenProvider.create` factories) without disposing shared root overrides when child scopes pop. Check `container.unusedOverrides` in strict tests; debug mode warns if a concrete subtype is registered instead of an overridden supertype.
 5. `ZenService` is **auto-permanent** in both `Zen.put()` and `scope.put()` — `isPermanent: true` is redundant.
 6. `ZenController` is **not auto-permanent** — pass `isPermanent: true` explicitly for global registration. Controller `onInit()` exceptions safely restore `currentParentController`.
 7. `ZenObserver`, `ZenListener<T>`, and `ZenSelector<T, R>` are **not scope-bound** — they work with any `Rx<T>` / `ValueListenable<T>`, with stack-based tracking for nested `RxComputed` / `ZenObserver` widgets.
