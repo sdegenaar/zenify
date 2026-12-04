@@ -50,7 +50,7 @@ class DepartmentsModule extends ZenModule {
     ZenLogger.logInfo('🔧 Initializing Departments Module...');
 
     // Pre-load departments data
-    final departmentService = scope.find<DepartmentService>()!;
+    final departmentService = scope.find<DepartmentService>();
     await departmentService.loadDepartments();
 
     ZenLogger.logInfo('✅ Departments Module initialized successfully');
@@ -61,8 +61,8 @@ class DepartmentsModule extends ZenModule {
     ZenLogger.logInfo('🧹 Disposing Departments Module...');
 
     // Cleanup services
-    final departmentService = scope.find<DepartmentService>();
-    final employeeService = scope.find<EmployeeService>();
+    final departmentService = scope.findOrNull<DepartmentService>();
+    final employeeService = scope.findOrNull<EmployeeService>();
 
     departmentService?.dispose();
     employeeService?.dispose();

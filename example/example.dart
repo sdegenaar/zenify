@@ -110,11 +110,14 @@ class CounterPage extends ZenView<CounterController> {
 // App Bootstrap
 // ─────────────────────────────────────────────────────────────────────────────
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await Zen.init();
-
-  runApp(const CounterExampleApp());
+void main() {
+  // ZenRootScope creates, initializes, and disposes an isolated ZenContainer
+  // automatically — zero global singletons and zero manual teardown in tests.
+  runApp(
+    const ZenRootScope(
+      child: CounterExampleApp(),
+    ),
+  );
 }
 
 class CounterExampleApp extends StatelessWidget {

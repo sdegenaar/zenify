@@ -103,11 +103,15 @@ void main() {
     test('put and find round-trip', () {
       container.put<_Service>(_Service('A'));
       final found = container.find<_Service>();
-      expect(found?.label, 'A');
+      expect(found.label, 'A');
     });
 
-    test('find returns null when not registered', () {
-      expect(container.find<_Service>(), isNull);
+    test('find throws when not registered and findOrNull returns null', () {
+      expect(
+        () => container.find<_Service>(),
+        throwsA(isA<ZenDependencyNotFoundException>()),
+      );
+      expect(container.findOrNull<_Service>(), isNull);
     });
 
     test('require returns instance when registered', () {
@@ -140,7 +144,12 @@ void main() {
 
     test('putLazy registers factory', () {
       container.putLazy<_Service>(() => _Service('lazy'));
-      expect(container.find<_Service>()?.label, 'lazy');
+      expect(container.find<_Service>().label, 'lazy');
+    });
+
+    test('exposes isolated underlying ZenContainer', () {
+      expect(container.container, isA<ZenContainer>());
+      expect(identical(container.container, ZenContainer.global), false);
     });
 
     test('getAllDependencies returns registered instances', () {

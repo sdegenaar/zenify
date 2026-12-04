@@ -3,7 +3,6 @@ import 'package:zenify/query/core/zen_cancel_token.dart';
 import '../../core/zen_logger.dart';
 import '../../reactive/core/rx_value.dart';
 import 'zen_query.dart';
-import '../core/zen_query_cache.dart';
 import '../core/zen_query_enums.dart';
 
 /// A specialized query for infinite scrolling / pagination.
@@ -76,6 +75,7 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
     super.config,
     List<T>? initialData,
     super.scope,
+    super.container,
     super.autoDispose,
     super.enabled,
     super.tags,
@@ -126,7 +126,7 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
     }
 
     // Respect networkMode when offline
-    if (!ZenQueryCache.instance.isOnline &&
+    if (!container.queryCache.isOnline &&
         config.networkMode != NetworkMode.always) {
       fetchStatus.value = ZenQueryFetchStatus.paused;
       update();
@@ -147,7 +147,7 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
       _previousPageCancelToken = token;
     }
 
-    ZenQuery.activeFetches.value++;
+    container.activeFetches.value++;
     var pausedOffline = false;
     try {
       int retryAttempt = 0;
@@ -160,7 +160,7 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
         } catch (e) {
           if (isDisposed || token.isCancelled) return;
 
-          if (!ZenQueryCache.instance.isOnline &&
+          if (!container.queryCache.isOnline &&
               config.networkMode != NetworkMode.always) {
             pausedOffline = true;
             fetchStatus.value = ZenQueryFetchStatus.paused;
@@ -200,10 +200,12 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
       }
 
       error.value = null;
-    } catch (e) {
-      _handleFetchError(e, token);
+    } catch (e, s) {
+      _handleFetchError(e, s, token);
     } finally {
-      ZenQuery.activeFetches.value--;
+      if (!container.isDisposed) {
+        container.activeFetches.value--;
+      }
       if (!isDisposed) {
         flag.value = false;
         if (isNext && _nextPageCancelToken == token) {
@@ -280,12 +282,13 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
 
   void _updateDataAndCache(List<T> allPages) {
     data.value = allPages;
-    ZenQueryCache.instance.updateCache(cacheKey, allPages, DateTime.now());
+    container.queryCache.updateCache(cacheKey, allPages, DateTime.now());
   }
 
-  void _handleFetchError(Object e, ZenCancelToken token) {
+  void _handleFetchError(Object e, StackTrace s, ZenCancelToken token) {
     if (!isDisposed && !token.isCancelled) {
       error.value = e;
+      container.notifyQueryError(this, e, s);
     }
   }
 

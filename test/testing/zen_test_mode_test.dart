@@ -89,7 +89,7 @@ void main() {
     test('scope accepts dependencies independently', () {
       final scope = ZenTestMode().isolatedScope(name: 'Isolated2');
       scope.put<_Service>(_ServiceImpl('scoped'));
-      expect(scope.find<_Service>()?.label, 'scoped');
+      expect(scope.find<_Service>().label, 'scoped');
       scope.dispose();
     });
 

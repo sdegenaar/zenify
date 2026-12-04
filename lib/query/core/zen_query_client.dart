@@ -48,7 +48,7 @@ class ZenQueryClient {
     if (instanceConfig == null) {
       return defaultOptions.queries.cast<T>();
     }
-    return defaultOptions.queries.merge(instanceConfig).cast<T>();
+    return defaultOptions.queries.cast<T>().merge(instanceConfig.cast<T>());
   }
 }
 

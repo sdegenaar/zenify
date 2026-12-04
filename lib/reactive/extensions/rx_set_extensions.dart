@@ -1,95 +1,9 @@
 // lib/reactive/extensions/rx_set_extensions.dart
-// ignore_for_file: deprecated_member_use_from_same_package
 import '../core/rx_value.dart';
 import '../core/rx_tracking.dart';
-import '../core/rx_error_handling.dart';
-
-const _kTryDeprecated =
-    'Use primary RxSet methods with standard Dart try/catch instead. '
-    'Will be removed in v3.0.0.';
 
 /// Reactive set extensions
 extension RxSetExtensions<T> on Rx<Set<T>> {
-  // ============================================================================
-  // TRY* METHODS (Deprecated — removed in v3.0.0)
-  // ============================================================================
-
-  /// Add item with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<bool> tryAdd(T item) {
-    return RxResult.tryExecute(() {
-      final newSet = Set<T>.from(value);
-      final added = newSet.add(item);
-      if (added) value = newSet;
-      return added;
-    }, 'add item to set');
-  }
-
-  /// Remove item with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<bool> tryRemove(Object? item) {
-    return RxResult.tryExecute(() {
-      final newSet = Set<T>.from(value);
-      final removed = newSet.remove(item);
-      if (removed) value = newSet;
-      return removed;
-    }, 'remove item from set');
-  }
-
-  /// Clear set with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryClear() {
-    return RxResult.tryExecute(() {
-      if (value.isNotEmpty) {
-        value = <T>{};
-      }
-    }, 'clear set');
-  }
-
-  /// Add all items with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryAddAll(Iterable<T> elements) {
-    return RxResult.tryExecute(() {
-      final newSet = Set<T>.from(value);
-      final sizeBefore = newSet.length;
-      newSet.addAll(elements);
-      if (sizeBefore != newSet.length) value = newSet;
-    }, 'add all items to set');
-  }
-
-  /// Remove all items with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryRemoveAll(Iterable<Object?> elements) {
-    return RxResult.tryExecute(() {
-      final newSet = Set<T>.from(value);
-      final sizeBefore = newSet.length;
-      newSet.removeAll(elements);
-      if (sizeBefore != newSet.length) value = newSet;
-    }, 'remove all items from set');
-  }
-
-  /// Remove where with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryRemoveWhere(bool Function(T) test) {
-    return RxResult.tryExecute(() {
-      final newSet = Set<T>.from(value);
-      final sizeBefore = newSet.length;
-      newSet.removeWhere(test);
-      if (sizeBefore != newSet.length) value = newSet;
-    }, 'remove where from set');
-  }
-
-  /// Retain where with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryRetainWhere(bool Function(T) test) {
-    return RxResult.tryExecute(() {
-      final newSet = Set<T>.from(value);
-      final sizeBefore = newSet.length;
-      newSet.retainWhere(test);
-      if (sizeBefore != newSet.length) value = newSet;
-    }, 'retain where in set');
-  }
-
   // ============================================================================
   // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
@@ -213,40 +127,6 @@ extension RxSetExtensions<T> on Rx<Set<T>> {
   bool every(bool Function(T) test) {
     RxTracking.track(this);
     return value.every(test);
-  }
-
-  // Deprecated safe element access with RxResult wrapper
-  @Deprecated('Use firstOrNull instead. Will be removed in v3.0.0.')
-  RxResult<T> get tryFirst {
-    return RxResult.tryExecute(() {
-      if (value.isEmpty) {
-        throw const RxException('Cannot get first element of empty set');
-      }
-      return value.first;
-    }, 'get first element from set');
-  }
-
-  @Deprecated('Use lastOrNull instead. Will be removed in v3.0.0.')
-  RxResult<T> get tryLast {
-    return RxResult.tryExecute(() {
-      if (value.isEmpty) {
-        throw const RxException('Cannot get last element of empty set');
-      }
-      return value.last;
-    }, 'get last element from set');
-  }
-
-  @Deprecated('Use singleOrNull instead. Will be removed in v3.0.0.')
-  RxResult<T> get trySingle {
-    return RxResult.tryExecute(() {
-      if (value.isEmpty) {
-        throw const RxException('Cannot get single element of empty set');
-      }
-      if (value.length > 1) {
-        throw const RxException('Set has more than one element');
-      }
-      return value.single;
-    }, 'get single element from set');
   }
 
   // Safe nullable access

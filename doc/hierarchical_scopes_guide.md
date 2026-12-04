@@ -521,7 +521,7 @@ class AppModule extends ZenModule {
 class UserModule extends ZenModule {
   @override
   void register(ZenScope scope) {
-    final db = scope.find<DatabaseService>()!; // From parent
+    final db = scope.find<DatabaseService>(); // From parent (non-nullable in v3+)
     scope.put<UserRepository>(UserRepository(db)); // Feature-specific
     scope.put<UserController>(UserController());   // Feature-specific
   }

@@ -1,11 +1,7 @@
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/reactive/reactive.dart';
 
 void main() {
-  // ══════════════════════════════════════════════════════════
-  // RxFuture state management
-  // ══════════════════════════════════════════════════════════
   group('RxFuture initial state', () {
     test('starts in waiting state', () {
       final rx = RxFuture<int>();
@@ -47,7 +43,7 @@ void main() {
       final rx = RxFuture<int>(Future.value(1));
       rx.future = Future.value(2);
       await Future.delayed(Duration.zero);
-      expect(rx.data, 2); // only latest result
+      expect(rx.data, 2);
     });
   });
 
@@ -74,17 +70,11 @@ void main() {
   });
 
   group('RxFuture manual state', () {
-    test('trySetData puts into data state', () {
+    test('setData puts into data state', () {
       final rx = RxFuture<int>();
-      rx.trySetData(99);
+      rx.setData(99);
       expect(rx.hasData, true);
       expect(rx.data, 99);
-    });
-
-    test('trySetData returns success result', () {
-      final rx = RxFuture<int>();
-      final result = rx.trySetData(5);
-      expect(result.isSuccess, true);
     });
 
     test('setError puts into error state', () {
@@ -103,7 +93,7 @@ void main() {
 
     test('setLoading returns to waiting state', () {
       final rx = RxFuture<int>();
-      rx.trySetData(1);
+      rx.setData(1);
       rx.setLoading();
       expect(rx.isLoading, true);
       expect(rx.hasData, false);
@@ -122,28 +112,24 @@ void main() {
       expect(calls, 2);
     });
 
-    test('tryRefresh throws when no factory or future', () {
+    test('refresh without factory or future logs safely without throwing', () {
       final rx = RxFuture<int>();
-      final result = rx.tryRefresh();
-      expect(result.isFailure, true);
-      // tryExecute wraps the thrown RxException: outer message is 'Failed to ...',
-      // the original RxException is the originalError.
-      final innerError = result.errorOrNull!.originalError;
-      expect(innerError.toString(), contains('No future'));
+      expect(() => rx.refresh(), returnsNormally);
     });
 
-    test('tryRefresh succeeds with existing current future', () async {
+    test('refresh succeeds with existing current future', () async {
       final rx = RxFuture<int>(Future.value(5));
       await Future.delayed(Duration.zero);
-      final result = rx.tryRefresh();
-      expect(result.isSuccess, true);
+      rx.refresh();
+      await Future.delayed(Duration.zero);
+      expect(rx.data, 5);
     });
   });
 
   group('RxFuture accessors', () {
     test('dataOr returns data when available', () {
       final rx = RxFuture<int>();
-      rx.trySetData(7);
+      rx.setData(7);
       expect(rx.dataOr(0), 7);
     });
 
@@ -152,41 +138,19 @@ void main() {
       expect(rx.dataOr(42), 42);
     });
 
-    test('tryGetData returns success when data is set', () {
-      final rx = RxFuture<int>();
-      rx.trySetData(10);
-      final result = rx.tryGetData();
-      expect(result.isSuccess, true);
-      expect(result.value, 10);
-    });
-
-    test('tryGetData returns failure when loading', () {
-      final rx = RxFuture<int>();
-      final result = rx.tryGetData();
-      expect(result.isFailure, true);
-    });
-
-    test('tryGetData returns failure when in error state', () {
-      final rx = RxFuture<int>();
-      rx.setError(Exception('err'));
-      final result = rx.tryGetData();
-      expect(result.isFailure, true);
-    });
-
     test('originalError unwraps from RxException', () {
       final rx = RxFuture<int>();
       final cause = Exception('root');
       rx.setError(cause);
-      // setError wraps in RxException, originalError should return cause
       expect(rx.originalError, same(cause));
     });
 
-    test('originalError returns plain error when not RxException', () {
+    test('originalError returns null for RxException without originalError',
+        () {
       final rx = RxFuture<int>();
-      // Set manually with RxException that has no originalError
       rx.setError(RxException.withTimestamp('no original'));
-      // rxError exists but originalError is null
       expect(rx.rxError, isNotNull);
+      expect(rx.originalError, isNull);
     });
 
     test('errorMessage returns string description', () {

@@ -1,11 +1,7 @@
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/reactive/reactive.dart';
 
 void main() {
-  // ─────────────────────────────────────────
-  // EXISTING (kept for regression)
-  // ─────────────────────────────────────────
   group('RxList basic add/remove', () {
     test('should add and remove items', () {
       final list = <int>[].obs();
@@ -70,156 +66,6 @@ void main() {
     });
   });
 
-  // ─────────────────────────────────────────
-  // TRY* METHODS
-  // ─────────────────────────────────────────
-  group('RxList try* methods — success cases', () {
-    test('tryAdd succeeds', () {
-      final list = <int>[].obs();
-      final result = list.tryAdd(42);
-      expect(result.isSuccess, true);
-      expect(list.value, [42]);
-    });
-
-    test('tryRemove returns true when found', () {
-      final list = [1, 2, 3].obs();
-      final result = list.tryRemove(2);
-      expect(result.isSuccess, true);
-      expect(result.value, true);
-      expect(list.value, [1, 3]);
-    });
-
-    test('tryRemove returns false when not found', () {
-      final list = [1, 2].obs();
-      final result = list.tryRemove(99);
-      expect(result.isSuccess, true);
-      expect(result.value, false);
-    });
-
-    test('tryInsert inserts at valid index', () {
-      final list = [1, 3].obs();
-      final result = list.tryInsert(1, 2);
-      expect(result.isSuccess, true);
-      expect(list.value, [1, 2, 3]);
-    });
-
-    test('tryInsertAll inserts all at valid index', () {
-      final list = [1, 4].obs();
-      final result = list.tryInsertAll(1, [2, 3]);
-      expect(result.isSuccess, true);
-      expect(list.value, [1, 2, 3, 4]);
-    });
-
-    test('tryRemoveAt removes and returns element', () {
-      final list = [10, 20, 30].obs();
-      final result = list.tryRemoveAt(1);
-      expect(result.isSuccess, true);
-      expect(result.value, 20);
-      expect(list.value, [10, 30]);
-    });
-
-    test('tryElementAt returns element at index', () {
-      final list = ['a', 'b', 'c'].obs();
-      final result = list.tryElementAt(1);
-      expect(result.isSuccess, true);
-      expect(result.value, 'b');
-    });
-
-    test('trySetAt updates element at index', () {
-      final list = [1, 2, 3].obs();
-      final result = list.trySetAt(1, 99);
-      expect(result.isSuccess, true);
-      expect(list.value, [1, 99, 3]);
-    });
-
-    test('tryClear empties the list', () {
-      final list = [1, 2, 3].obs();
-      expect(list.tryClear().isSuccess, true);
-      expect(list.value, isEmpty);
-    });
-
-    test('tryAddAll appends all elements', () {
-      final list = [1].obs();
-      list.tryAddAll([2, 3, 4]);
-      expect(list.value, [1, 2, 3, 4]);
-    });
-
-    test('trySort sorts with custom comparator', () {
-      final list = [3, 1, 2].obs();
-      list.trySort((a, b) => b.compareTo(a)); // descending
-      expect(list.value, [3, 2, 1]);
-    });
-
-    test('tryShuffle shuffles without error', () {
-      final list = [1, 2, 3, 4, 5].obs();
-      expect(list.tryShuffle().isSuccess, true);
-      expect(list.length, 5);
-    });
-
-    test('tryReplaceRange replaces a range', () {
-      final list = [1, 2, 3, 4, 5].obs();
-      list.tryReplaceRange(1, 3, [20, 30]);
-      expect(list.value, [1, 20, 30, 4, 5]);
-    });
-
-    test('tryUpdateAt updates element', () {
-      final list = [1, 2, 3].obs();
-      list.tryUpdateAt(0, 99);
-      expect(list.value[0], 99);
-    });
-
-    test('tryReplaceAll replaces all occurrences', () {
-      final list = [1, 2, 1, 3, 1].obs();
-      list.tryReplaceAll(1, 0);
-      expect(list.value, [0, 2, 0, 3, 0]);
-    });
-  });
-
-  group('RxList try* methods — error cases', () {
-    test('tryInsert fails with negative index', () {
-      final list = [1, 2].obs();
-      expect(list.tryInsert(-1, 0).isFailure, true);
-    });
-
-    test('tryInsert fails with out-of-bounds index', () {
-      final list = [1, 2].obs();
-      expect(list.tryInsert(99, 0).isFailure, true);
-    });
-
-    test('tryRemoveAt fails with negative index', () {
-      final list = [1, 2].obs();
-      expect(list.tryRemoveAt(-1).isFailure, true);
-    });
-
-    test('tryRemoveAt fails with index >= length', () {
-      final list = [1].obs();
-      expect(list.tryRemoveAt(1).isFailure, true);
-    });
-
-    test('tryElementAt fails out of bounds', () {
-      final list = [1].obs();
-      expect(list.tryElementAt(5).isFailure, true);
-    });
-
-    test('trySetAt fails out of bounds', () {
-      final list = [1, 2].obs();
-      expect(list.trySetAt(99, 0).isFailure, true);
-    });
-
-    test('tryUpdateAt fails out of bounds', () {
-      final list = [1].obs();
-      expect(list.tryUpdateAt(5, 0).isFailure, true);
-    });
-
-    test('tryReplaceRange fails with invalid start', () {
-      final list = [1, 2].obs();
-      expect(list.tryReplaceRange(-1, 1, []).isFailure, true);
-    });
-  });
-
-  // ─────────────────────────────────────────
-  // OPERATOR AND SAFE ACCESS
-  // ─────────────────────────────────────────
   group('RxList safe access', () {
     test('operator []= sets element', () {
       final list = [1, 2, 3].obs();
@@ -242,16 +88,19 @@ void main() {
       expect(list.elementAtOrNull(-1), isNull);
     });
 
-    test('firstOrNull returns null for empty list', () {
+    test('firstOrNull returns element or null for empty list', () {
+      expect([1, 2].obs().firstOrNull, 1);
       expect(<int>[].obs().firstOrNull, isNull);
     });
 
-    test('lastOrNull returns null for empty list', () {
+    test('lastOrNull returns element or null for empty list', () {
+      expect([1, 2].obs().lastOrNull, 2);
       expect(<int>[].obs().lastOrNull, isNull);
     });
 
     test('singleOrNull returns element for single-item list', () {
       expect([42].obs().singleOrNull, 42);
+      expect(<int>[].obs().singleOrNull, isNull);
     });
 
     test('singleOrNull returns null for multi-element list', () {
@@ -261,43 +110,8 @@ void main() {
     test('single returns element for single-item list', () {
       expect([7].obs().single, 7);
     });
-
-    test('tryFirst succeeds on non-empty list', () {
-      final result = [1, 2, 3].obs().tryFirst;
-      expect(result.isSuccess, true);
-      expect(result.value, 1);
-    });
-
-    test('tryFirst fails on empty list', () {
-      expect(<int>[].obs().tryFirst.isFailure, true);
-    });
-
-    test('tryLast succeeds on non-empty list', () {
-      expect([1, 2, 3].obs().tryLast.isSuccess, true);
-    });
-
-    test('tryLast fails on empty list', () {
-      expect(<int>[].obs().tryLast.isFailure, true);
-    });
-
-    test('trySingle succeeds on single-element list', () {
-      final r = [5].obs().trySingle;
-      expect(r.isSuccess, true);
-      expect(r.value, 5);
-    });
-
-    test('trySingle fails on empty list', () {
-      expect(<int>[].obs().trySingle.isFailure, true);
-    });
-
-    test('trySingle fails on multi-element list', () {
-      expect([1, 2].obs().trySingle.isFailure, true);
-    });
   });
 
-  // ─────────────────────────────────────────
-  // QUERY OPERATIONS
-  // ─────────────────────────────────────────
   group('RxList query operations', () {
     test('contains returns correct result', () {
       final list = [1, 2, 3].obs();
@@ -344,9 +158,6 @@ void main() {
     });
   });
 
-  // ─────────────────────────────────────────
-  // FUNCTIONAL OPERATIONS
-  // ─────────────────────────────────────────
   group('RxList functional operations', () {
     test('map transforms elements', () {
       final list = [1, 2, 3].obs();

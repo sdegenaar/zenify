@@ -1,16 +1,33 @@
 // lib/debug/zen_system_stats.dart
-import 'zen_debug.dart';
-import 'package:zenify/core/core.dart';
-import 'package:zenify/debug/zen_hierarchy_debug.dart';
-import '../query/core/zen_query_cache.dart';
+import '../core/core.dart';
 import '../utils/zen_scope_inspector.dart';
+import 'zen_hierarchy_debug.dart';
 
 /// System-wide statistics and analysis utilities
 class ZenSystemStats {
-  /// Get detailed statistics about the entire Zen system
-  /// Useful for monitoring and performance analysis
-  static Map<String, dynamic> getSystemStats() {
-    final allScopes = ZenDebug.allScopes;
+  /// Get detailed statistics about a single [container] (defaults to [ZenContainer.global]).
+  static Map<String, dynamic> getSystemStats({ZenContainer? container}) {
+    final target = container ?? ZenContainer.global;
+    return getStatsForContainers([target]);
+  }
+
+  /// Aggregate detailed statistics across one or more [containers].
+  static Map<String, dynamic> getStatsForContainers(
+    List<ZenContainer> containers,
+  ) {
+    final allScopes = <ZenScope>[];
+    var totalQueries = 0;
+
+    for (final container in containers) {
+      if (container.isDisposed) continue;
+      for (final scope in container.allScopes) {
+        if (!allScopes.contains(scope)) {
+          allScopes.add(scope);
+        }
+      }
+      totalQueries += container.queryCache.queries.length;
+    }
+
     var totalDependencies = 0;
     var totalControllers = 0;
     var totalServices = 0;
@@ -29,13 +46,9 @@ class ZenSystemStats {
     final activeScopes = allScopes.where((s) => !s.isDisposed).length;
     final disposedScopes = allScopes.where((s) => s.isDisposed).length;
 
-    // Get query count from the query cache
-    final totalQueries = ZenQueryCache.instance.queries.length;
-
     // Try to get navigation info (if NavigationService is registered)
     Map<String, dynamic>? navigationInfo;
     try {
-      // Search all scopes for NavigationService
       for (final scope in allScopes) {
         if (scope.isDisposed) continue;
 
@@ -102,16 +115,15 @@ class ZenSystemStats {
     };
   }
 
-  /// Find all instances of a specific type across all scopes
-  /// Only searches in active (non-disposed) scopes
-  static List<T> findAllInstancesOfType<T>() {
+  /// Find all instances of a specific type across all scopes in [container].
+  static List<T> findAllInstancesOfType<T>({ZenContainer? container}) {
+    final target = container ?? ZenContainer.global;
     final results = <T>[];
     final seen = <dynamic>{};
 
-    for (final scope in ZenDebug.allScopes) {
-      if (scope.isDisposed) continue; // Skip disposed scopes
+    for (final scope in target.allScopes) {
+      if (scope.isDisposed) continue;
 
-      // Get all instances from this specific scope
       final instances = ZenScopeInspector.getAllInstances(scope);
 
       for (final entry in instances.entries) {
@@ -126,13 +138,15 @@ class ZenSystemStats {
     return results;
   }
 
-  /// Find which scope contains a specific instance
-  /// Returns the first scope found that contains the instance
-  static ZenScope? findScopeContaining(dynamic instance) {
-    for (final scope in ZenDebug.allScopes) {
-      if (scope.isDisposed) continue; // Skip disposed scopes
+  /// Find which scope contains a specific instance in [container].
+  static ZenScope? findScopeContaining(
+    dynamic instance, {
+    ZenContainer? container,
+  }) {
+    final target = container ?? ZenContainer.global;
+    for (final scope in target.allScopes) {
+      if (scope.isDisposed) continue;
 
-      // Check if this scope contains the instance
       final instances = ZenScopeInspector.getAllInstances(scope);
       if (instances.values.contains(instance)) {
         return scope;
@@ -141,10 +155,11 @@ class ZenSystemStats {
     return null;
   }
 
-  /// Generate a comprehensive system report
-  static String generateSystemReport() {
+  /// Generate a comprehensive system report for [container].
+  static String generateSystemReport({ZenContainer? container}) {
+    final target = container ?? ZenContainer.global;
     final buffer = StringBuffer();
-    final stats = getSystemStats();
+    final stats = getSystemStats(container: target);
 
     buffer.writeln('=== ZEN SYSTEM REPORT ===');
     buffer.writeln('Generated: ${DateTime.now()}');
@@ -169,7 +184,7 @@ class ZenSystemStats {
     buffer.writeln();
 
     buffer.writeln('=== HIERARCHY ===');
-    buffer.writeln(ZenHierarchyDebug.dumpCompleteHierarchy());
+    buffer.writeln(ZenHierarchyDebug.dumpCompleteHierarchy(container: target));
 
     return buffer.toString();
   }

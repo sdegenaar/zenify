@@ -2,6 +2,7 @@
 import 'package:flutter/widgets.dart';
 import '../core/zen_logger.dart';
 import '../core/zen_config.dart';
+import '../core/zen_container.dart';
 import '../core/zen_metrics.dart';
 import '../reactive/computed/rx_computed.dart';
 import '../reactive/core/rx_value.dart';
@@ -15,6 +16,17 @@ abstract class ZenController {
   bool _disposed = false;
   bool _initialized = false;
   bool _ready = false;
+  ZenContainer? _container;
+
+  /// The [ZenContainer] that owns this controller's scope (defaults to [ZenContainer.global]).
+  ZenContainer get container => _container ?? ZenContainer.global;
+
+  /// Attaches this controller to its owning [ZenContainer].
+  ///
+  /// @nodoc - Internal API called by `ZenScope` prior to `onInit()`.
+  void attachContainer(ZenContainer container) {
+    _container = container;
+  }
 
   // MEMORY LEAK PREVENTION: Auto-track reactive objects
   final List<Rx> _reactiveObjects = [];
@@ -269,6 +281,16 @@ abstract class ZenController {
       candidate = candidate._savedParent;
     }
     return candidate;
+  }
+
+  /// Restores [currentParentController] if [onInit] threw before [onReady] ran.
+  ///
+  /// @nodoc - Internal API used by [ZenScope] and [ZenLifecycleManager].
+  void restoreParentOnInitError() {
+    if (currentParentController == this) {
+      currentParentController = _nextActiveParent();
+    }
+    _savedParent = null;
   }
 
   @mustCallSuper

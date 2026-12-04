@@ -1,16 +1,17 @@
 // lib/reactive/computed/rx_computed.dart
 import 'package:flutter/foundation.dart';
+import '../../core/zen_logger.dart';
 import '../core/rx_batch.dart';
 import '../core/rx_value.dart';
 import '../core/rx_tracking.dart';
-import '../core/rx_error_handling.dart';
+import '../core/rx_exception.dart';
 
 /// A computed reactive value that automatically updates when its dependencies change.
 ///
 /// Uses push-pull lazy evaluation:
 /// - Unread computeds with no listeners mark themselves dirty and skip
-///   recomputation until [value], [hasError], [lastError], [tryGetValue], or
-///   [valueOr] is read (or a listener attaches).
+///   recomputation until [value], [hasError], [lastError], or [valueOr] is
+///   read (or a listener attaches).
 /// - Listened computeds evaluate once per [Rx.batch] or diamond dependency graph
 ///   and suppress notifications when the derived value is unchanged.
 class RxComputed<T> extends ValueNotifier<T>
@@ -205,9 +206,7 @@ class RxComputed<T> extends ValueNotifier<T>
       );
 
       // Log but don't throw - computed values should be resilient
-      if (getRxErrorConfig().logErrors) {
-        debugPrint('RxComputed Error: $_lastError');
-      }
+      ZenLogger.logError('RxComputed Error: $_lastError', e, stack);
     } finally {
       _computing = false;
     }
@@ -251,20 +250,6 @@ class RxComputed<T> extends ValueNotifier<T>
     RxTracking.track(this);
     _recomputeIfDirty();
     return super.value;
-  }
-
-  /// Get value with error handling
-  @Deprecated('Use value or valueOr(fallback) with lastError instead. '
-      'Will be removed in v3.0.0.')
-  // ignore: deprecated_member_use_from_same_package
-  RxResult<T> tryGetValue() {
-    _recomputeIfDirty();
-    if (_lastError != null) {
-      // ignore: deprecated_member_use_from_same_package
-      return RxResult.failure(_lastError!);
-    }
-    // ignore: deprecated_member_use_from_same_package
-    return RxResult.success(value);
   }
 
   /// Get value or fallback if there's an error

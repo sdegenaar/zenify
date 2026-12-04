@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:math';
 import '../../controllers/zen_controller.dart';
+import '../../core/zen_container.dart';
 import '../../reactive/reactive.dart';
 import '../core/zen_query_enums.dart';
 
 // Internal imports for offline support
 import '../core/query_key.dart';
 import '../core/zen_query_cache.dart';
-import '../queue/zen_mutation_queue.dart';
 import '../queue/zen_mutation_job.dart';
 import '../../core/zen_logger.dart';
 
@@ -84,6 +84,10 @@ class ZenMutation<TData, TVariables> extends ZenController {
   /// Whether to add random jitter to retry delays
   final bool retryWithJitter;
 
+  /// The [ZenContainer] owning this mutation's cache, queue, counters, and observers.
+  @override
+  final ZenContainer container;
+
   /// Current status of the mutation
   final Rx<ZenMutationStatus> status = Rx(ZenMutationStatus.idle);
 
@@ -107,6 +111,11 @@ class ZenMutation<TData, TVariables> extends ZenController {
   /// Whether the mutation was queued offline awaiting replay
   bool get isQueued => status.value == ZenMutationStatus.queued;
 
+  static ZenContainer _resolveContainer(ZenContainer? container) =>
+      container ??
+      ZenController.currentParentController?.container ??
+      ZenContainer.global;
+
   ZenMutation({
     required this.mutationFn,
     this.mutationKey,
@@ -121,7 +130,8 @@ class ZenMutation<TData, TVariables> extends ZenController {
     this.retryBackoffMultiplier = 2.0,
     this.exponentialBackoff = true,
     this.retryWithJitter = true,
-  }) {
+    ZenContainer? container,
+  }) : container = _resolveContainer(container) {
     // AUTOMATIC CHILD CONTROLLER TRACKING
     if (ZenController.currentParentController != null &&
         !ZenController.currentParentController!.isDisposed) {
@@ -129,42 +139,32 @@ class ZenMutation<TData, TVariables> extends ZenController {
     }
   }
 
-  /// Number of currently running mutations globally.
-  static final RxInt activeMutations = RxInt(0);
+  /// Number of currently running mutations globally ([ZenContainer.global]).
+  static RxInt get activeMutations => ZenContainer.global.activeMutations;
 
-  /// Active mutations grouped by mutationKey (reactive per key).
-  static final Map<String, RxInt> _activeByKey = {};
-
-  static RxInt _counterForKey(String mutationKey) =>
-      _activeByKey.putIfAbsent(mutationKey, () => RxInt(0));
-
-  /// Returns true if ANY mutation is currently running.
+  /// Returns true if ANY mutation in [ZenContainer.global] is currently running.
   ///
   /// Reactive: You can use this inside a `ZenObserver` to show a global loading indicator.
-  static bool get anyMutating => activeMutations.value > 0;
+  static bool get anyMutating => ZenContainer.global.isMutating;
 
-  /// Returns true if a mutation with the given [mutationKey] is currently running.
+  /// Returns true if a mutation with the given [mutationKey] is currently running
+  /// in [ZenContainer.global].
   ///
   /// Reactive: Reading this inside a `ZenObserver` or `computed()` automatically
   /// tracks only [mutationKey] and rebuilds when mutations for that key start or finish.
   static bool isMutatingKey(String mutationKey) =>
-      _counterForKey(mutationKey).value > 0;
+      ZenContainer.global.isMutatingKey(mutationKey);
 
-  /// Returns the number of currently running mutations with the given [mutationKey].
+  /// Returns the number of currently running mutations with the given [mutationKey]
+  /// in [ZenContainer.global].
   ///
   /// Reactive: Reading this inside a `ZenObserver` or `computed()` tracks [mutationKey].
   static int activeMutationsForKey(String mutationKey) =>
-      _counterForKey(mutationKey).value;
+      ZenContainer.global.activeMutationsForKey(mutationKey);
 
-  /// Reset all active mutation counters (primarily for testing and full reset).
-  static void resetActiveCounters() {
-    activeMutations.value = 0;
-    for (final counter in _activeByKey.values) {
-      counter.value = 0;
-      counter.dispose();
-    }
-    _activeByKey.clear();
-  }
+  /// Reset all active mutation counters on [ZenContainer.global].
+  static void resetActiveCounters() =>
+      ZenContainer.global.resetActiveCounters();
 
   /// Execute the mutation.
   ///
@@ -189,9 +189,11 @@ class ZenMutation<TData, TVariables> extends ZenController {
     error.value = null;
     update();
 
-    activeMutations.value++;
-    if (mutationKey != null) {
-      final keyCounter = _counterForKey(mutationKey!);
+    container.activeMutations.value++;
+    final keyCounter = mutationKey != null
+        ? container.mutationCounterForKey(mutationKey!)
+        : null;
+    if (keyCounter != null) {
       keyCounter.value++;
     }
     Object? context;
@@ -204,7 +206,7 @@ class ZenMutation<TData, TVariables> extends ZenController {
       }
 
       // 2. Check Offline / Queueing
-      if (mutationKey != null && !ZenQueryCache.instance.isOnline) {
+      if (mutationKey != null && !container.queryCache.isOnline) {
         return await _queueOfflineMutation(variables);
       }
 
@@ -220,7 +222,7 @@ class ZenMutation<TData, TVariables> extends ZenController {
 
           // If we went offline mid-execution and this mutation is keyed,
           // bubble out so the outer catch can queue it.
-          if (mutationKey != null && !ZenQueryCache.instance.isOnline) {
+          if (mutationKey != null && !container.queryCache.isOnline) {
             rethrow;
           }
 
@@ -254,12 +256,11 @@ class ZenMutation<TData, TVariables> extends ZenController {
       onSettled?.call(result, null, variables);
 
       return result;
-    } catch (e) {
+    } catch (e, s) {
       if (isDisposed) return null;
 
       // Check if we should queue due to network error during execution
-      // (Simple check for now, can be improved to check Exception type)
-      if (mutationKey != null && !ZenQueryCache.instance.isOnline) {
+      if (mutationKey != null && !container.queryCache.isOnline) {
         return await _queueOfflineMutation(variables); // coverage:ignore-line
       }
 
@@ -268,6 +269,7 @@ class ZenMutation<TData, TVariables> extends ZenController {
       status.value = ZenMutationStatus.error;
       _isLoadingNotifier?.value = false;
       update();
+      container.notifyMutationError(this, e, s);
 
       // Lifecycle callbacks...
       this.onError?.call(e, variables, context);
@@ -278,9 +280,8 @@ class ZenMutation<TData, TVariables> extends ZenController {
 
       return null;
     } finally {
-      activeMutations.value--;
-      if (mutationKey != null) {
-        final keyCounter = _activeByKey[mutationKey!];
+      if (!container.isDisposed) {
+        container.activeMutations.value--;
         if (keyCounter != null && !keyCounter.isDisposed) {
           final next = keyCounter.value - 1;
           keyCounter.value = next > 0 ? next : 0;
@@ -342,7 +343,7 @@ class ZenMutation<TData, TVariables> extends ZenController {
       createdAt: DateTime.now(),
     );
 
-    ZenMutationQueue.instance.add(job);
+    container.mutationQueue.add(job);
 
     // Queued offline is not an error state — clear loading and error cleanly
     error.value = null;
@@ -420,19 +421,6 @@ class ZenMutation<TData, TVariables> extends ZenController {
   // =========================================================================
 
   /// Create a mutation that optimistically adds an item to a list.
-  ///
-  /// Automatically:
-  /// - Adds item to list immediately (optimistic update)
-  /// - Rolls back on error
-  /// - Supports offline queueing
-  ///
-  /// Example:
-  /// ```dart
-  /// final createPost = ZenMutation.listPut<Post>(
-  ///   queryKey: 'posts',
-  ///   mutationFn: (post) => api.createPost(post),
-  /// );
-  /// ```
   static ZenMutation<TData, TData> listPut<TData>({
     required Object queryKey,
     String? mutationKey,
@@ -440,16 +428,19 @@ class ZenMutation<TData, TVariables> extends ZenController {
     bool addToStart = true,
     void Function(TData data, TData item, Object? context)? onSuccess,
     void Function(Object error, TData item)? onError,
+    ZenContainer? container,
   }) {
+    final targetContainer = _resolveContainer(container);
+    final ZenQueryCache cache = targetContainer.queryCache;
     final normalizedKey = QueryKey.normalize(queryKey);
     return ZenMutation<TData, TData>(
       mutationKey: mutationKey ?? '${normalizedKey}_listPut',
       mutationFn: mutationFn,
+      container: targetContainer,
       onMutate: (item) async {
-        final hadPrevious = ZenQueryCache.instance.hasCachedData(queryKey);
-        final oldList =
-            ZenQueryCache.instance.getCachedData<List<TData>>(queryKey);
-        ZenQueryCache.instance.setQueryData<List<TData>>(
+        final hadPrevious = cache.hasCachedData(queryKey);
+        final oldList = cache.getCachedData<List<TData>>(queryKey);
+        cache.setQueryData<List<TData>>(
           queryKey,
           (old) {
             final list = old ?? <TData>[];
@@ -467,12 +458,12 @@ class ZenMutation<TData, TVariables> extends ZenController {
       onError: (err, item, context) {
         if (context is _OptimisticSnapshot<List<TData>>) {
           if (context.hadPreviousValue && context.previousValue != null) {
-            ZenQueryCache.instance.setQueryData<List<TData>>(
+            cache.setQueryData<List<TData>>(
               queryKey,
               (_) => context.previousValue!,
             );
           } else {
-            ZenQueryCache.instance.clearCacheEntry(queryKey);
+            cache.clearCacheEntry(queryKey);
           }
         }
         onError?.call(err, item);
@@ -481,20 +472,6 @@ class ZenMutation<TData, TVariables> extends ZenController {
   }
 
   /// Create a mutation that optimistically updates an item in a list.
-  ///
-  /// Automatically:
-  /// - Updates item in list immediately (optimistic update)
-  /// - Rolls back on error
-  /// - Supports offline queueing
-  ///
-  /// Example:
-  /// ```dart
-  /// final updatePost = ZenMutation.listSet<Post>(
-  ///   queryKey: 'posts',
-  ///   mutationFn: (post) => api.updatePost(post),
-  ///   where: (item, updated) => item.id == updated.id,
-  /// );
-  /// ```
   static ZenMutation<TData, TData> listSet<TData>({
     required Object queryKey,
     String? mutationKey,
@@ -502,16 +479,19 @@ class ZenMutation<TData, TVariables> extends ZenController {
     required bool Function(TData item, TData updated) where,
     void Function(TData data, TData item, Object? context)? onSuccess,
     void Function(Object error, TData item)? onError,
+    ZenContainer? container,
   }) {
+    final targetContainer = _resolveContainer(container);
+    final ZenQueryCache cache = targetContainer.queryCache;
     final normalizedKey = QueryKey.normalize(queryKey);
     return ZenMutation<TData, TData>(
       mutationKey: mutationKey ?? '${normalizedKey}_listSet',
       mutationFn: mutationFn,
+      container: targetContainer,
       onMutate: (item) async {
-        final hadPrevious = ZenQueryCache.instance.hasCachedData(queryKey);
-        final oldList =
-            ZenQueryCache.instance.getCachedData<List<TData>>(queryKey);
-        ZenQueryCache.instance.setQueryData<List<TData>>(
+        final hadPrevious = cache.hasCachedData(queryKey);
+        final oldList = cache.getCachedData<List<TData>>(queryKey);
+        cache.setQueryData<List<TData>>(
           queryKey,
           (old) => old?.map((i) => where(i, item) ? item : i).toList() ?? [],
         );
@@ -526,12 +506,12 @@ class ZenMutation<TData, TVariables> extends ZenController {
       onError: (err, item, context) {
         if (context is _OptimisticSnapshot<List<TData>>) {
           if (context.hadPreviousValue && context.previousValue != null) {
-            ZenQueryCache.instance.setQueryData<List<TData>>(
+            cache.setQueryData<List<TData>>(
               queryKey,
               (_) => context.previousValue!,
             );
           } else {
-            ZenQueryCache.instance.clearCacheEntry(queryKey);
+            cache.clearCacheEntry(queryKey);
           }
         }
         onError?.call(err, item);
@@ -540,20 +520,6 @@ class ZenMutation<TData, TVariables> extends ZenController {
   }
 
   /// Create a mutation that optimistically removes an item from a list.
-  ///
-  /// Automatically:
-  /// - Removes item from list immediately (optimistic update)
-  /// - Rolls back on error
-  /// - Supports offline queueing
-  ///
-  /// Example:
-  /// ```dart
-  /// final deletePost = ZenMutation.listRemove<Post>(
-  ///   queryKey: 'posts',
-  ///   mutationFn: (post) => api.deletePost(post.id),
-  ///   where: (item, toRemove) => item.id == toRemove.id,
-  /// );
-  /// ```
   static ZenMutation<void, TData> listRemove<TData>({
     required Object queryKey,
     String? mutationKey,
@@ -561,16 +527,19 @@ class ZenMutation<TData, TVariables> extends ZenController {
     required bool Function(TData item, TData toRemove) where,
     void Function(TData item, Object? context)? onSuccess,
     void Function(Object error, TData item)? onError,
+    ZenContainer? container,
   }) {
+    final targetContainer = _resolveContainer(container);
+    final ZenQueryCache cache = targetContainer.queryCache;
     final normalizedKey = QueryKey.normalize(queryKey);
     return ZenMutation<void, TData>(
       mutationKey: mutationKey ?? '${normalizedKey}_listRemove',
       mutationFn: mutationFn,
+      container: targetContainer,
       onMutate: (item) async {
-        final hadPrevious = ZenQueryCache.instance.hasCachedData(queryKey);
-        final oldList =
-            ZenQueryCache.instance.getCachedData<List<TData>>(queryKey);
-        ZenQueryCache.instance.setQueryData<List<TData>>(
+        final hadPrevious = cache.hasCachedData(queryKey);
+        final oldList = cache.getCachedData<List<TData>>(queryKey);
+        cache.setQueryData<List<TData>>(
           queryKey,
           (old) => old?.where((i) => !where(i, item)).toList() ?? [],
         );
@@ -585,12 +554,12 @@ class ZenMutation<TData, TVariables> extends ZenController {
       onError: (err, item, context) {
         if (context is _OptimisticSnapshot<List<TData>>) {
           if (context.hadPreviousValue && context.previousValue != null) {
-            ZenQueryCache.instance.setQueryData<List<TData>>(
+            cache.setQueryData<List<TData>>(
               queryKey,
               (_) => context.previousValue!,
             );
           } else {
-            ZenQueryCache.instance.clearCacheEntry(queryKey);
+            cache.clearCacheEntry(queryKey);
           }
         }
         onError?.call(err, item);
@@ -599,34 +568,25 @@ class ZenMutation<TData, TVariables> extends ZenController {
   }
 
   /// Create a mutation that optimistically creates/adds a single value.
-  ///
-  /// Automatically:
-  /// - Sets value immediately (optimistic update)
-  /// - Rolls back on error
-  /// - Supports offline queueing
-  ///
-  /// Example:
-  /// ```dart
-  /// final createUser = ZenMutation.put<User>(
-  ///   queryKey: 'current_user',
-  ///   mutationFn: (user) => api.createUser(user),
-  /// );
-  /// ```
   static ZenMutation<TData, TData> put<TData>({
     required Object queryKey,
     String? mutationKey,
     required Future<TData> Function(TData value) mutationFn,
     void Function(TData data, TData value, Object? context)? onSuccess,
     void Function(Object error, TData value)? onError,
+    ZenContainer? container,
   }) {
+    final targetContainer = _resolveContainer(container);
+    final ZenQueryCache cache = targetContainer.queryCache;
     final normalizedKey = QueryKey.normalize(queryKey);
     return ZenMutation<TData, TData>(
       mutationKey: mutationKey ?? '${normalizedKey}_put',
       mutationFn: mutationFn,
+      container: targetContainer,
       onMutate: (value) async {
-        final hadPrevious = ZenQueryCache.instance.hasCachedData(queryKey);
-        final oldValue = ZenQueryCache.instance.getCachedData<TData>(queryKey);
-        ZenQueryCache.instance.setQueryData<TData>(
+        final hadPrevious = cache.hasCachedData(queryKey);
+        final oldValue = cache.getCachedData<TData>(queryKey);
+        cache.setQueryData<TData>(
           queryKey,
           (_) => value,
         );
@@ -641,12 +601,12 @@ class ZenMutation<TData, TVariables> extends ZenController {
       onError: (err, value, context) {
         if (context is _OptimisticSnapshot<TData>) {
           if (context.hadPreviousValue && context.previousValue != null) {
-            ZenQueryCache.instance.setQueryData<TData>(
+            cache.setQueryData<TData>(
               queryKey,
               (_) => context.previousValue as TData,
             );
           } else {
-            ZenQueryCache.instance.clearCacheEntry(queryKey);
+            cache.clearCacheEntry(queryKey);
           }
         }
         onError?.call(err, value);
@@ -655,34 +615,25 @@ class ZenMutation<TData, TVariables> extends ZenController {
   }
 
   /// Create a mutation that optimistically updates a single value.
-  ///
-  /// Automatically:
-  /// - Updates value immediately (optimistic update)
-  /// - Rolls back on error
-  /// - Supports offline queueing
-  ///
-  /// Example:
-  /// ```dart
-  /// final updateUser = ZenMutation.set<User>(
-  ///   queryKey: 'current_user',
-  ///   mutationFn: (user) => api.updateUser(user),
-  /// );
-  /// ```
   static ZenMutation<TData, TData> set<TData>({
     required Object queryKey,
     String? mutationKey,
     required Future<TData> Function(TData value) mutationFn,
     void Function(TData data, TData value, Object? context)? onSuccess,
     void Function(Object error, TData value)? onError,
+    ZenContainer? container,
   }) {
+    final targetContainer = _resolveContainer(container);
+    final ZenQueryCache cache = targetContainer.queryCache;
     final normalizedKey = QueryKey.normalize(queryKey);
     return ZenMutation<TData, TData>(
       mutationKey: mutationKey ?? '${normalizedKey}_set',
       mutationFn: mutationFn,
+      container: targetContainer,
       onMutate: (value) async {
-        final hadPrevious = ZenQueryCache.instance.hasCachedData(queryKey);
-        final oldValue = ZenQueryCache.instance.getCachedData<TData>(queryKey);
-        ZenQueryCache.instance.setQueryData<TData>(
+        final hadPrevious = cache.hasCachedData(queryKey);
+        final oldValue = cache.getCachedData<TData>(queryKey);
+        cache.setQueryData<TData>(
           queryKey,
           (_) => value,
         );
@@ -697,12 +648,12 @@ class ZenMutation<TData, TVariables> extends ZenController {
       onError: (err, value, context) {
         if (context is _OptimisticSnapshot<TData>) {
           if (context.hadPreviousValue && context.previousValue != null) {
-            ZenQueryCache.instance.setQueryData<TData>(
+            cache.setQueryData<TData>(
               queryKey,
               (_) => context.previousValue as TData,
             );
           } else {
-            ZenQueryCache.instance.clearCacheEntry(queryKey);
+            cache.clearCacheEntry(queryKey);
           }
         }
         onError?.call(err, value);
@@ -711,39 +662,30 @@ class ZenMutation<TData, TVariables> extends ZenController {
   }
 
   /// Create a mutation that optimistically removes/deletes a single value.
-  ///
-  /// Automatically:
-  /// - Clears cached value immediately while keeping any active [ZenQuery] registered
-  /// - Rolls back on error
-  /// - Supports offline queueing
-  ///
-  /// Example:
-  /// ```dart
-  /// final logout = ZenMutation.remove(
-  ///   queryKey: 'current_user',
-  ///   mutationFn: () => api.logout(),
-  /// );
-  /// ```
   static ZenMutation<void, void> remove({
     required Object queryKey,
     String? mutationKey,
     required Future<void> Function() mutationFn,
     void Function(Object? context)? onSuccess,
     void Function(Object error)? onError,
+    ZenContainer? container,
   }) {
+    final targetContainer = _resolveContainer(container);
+    final ZenQueryCache cache = targetContainer.queryCache;
     final normalizedKey = QueryKey.normalize(queryKey);
     return ZenMutation<void, void>(
       mutationKey: mutationKey ?? '${normalizedKey}_remove',
       mutationFn: (_) => mutationFn(),
+      container: targetContainer,
       onMutate: (_) async {
-        final oldValue = ZenQueryCache.instance.getCachedData(queryKey);
-        ZenQueryCache.instance.clearCacheEntry(queryKey);
+        final oldValue = cache.getCachedData(queryKey);
+        cache.clearCacheEntry(queryKey);
         return oldValue;
       },
       onSuccess: (_, __, context) => onSuccess?.call(context),
       onError: (err, _, context) {
         if (context != null) {
-          ZenQueryCache.instance.setQueryData(
+          cache.setQueryData(
             queryKey,
             (_) => context,
           );

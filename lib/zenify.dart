@@ -9,15 +9,15 @@ library;
 export 'di/zen_di.dart' show Zen;
 // ZenLifecycleManager is internal — not part of the public API.
 export 'di/zen_lifecycle.dart' hide ZenLifecycleManager;
-// Deprecated legacy subscription wrapper (removed in v3.0.0).
-// ignore: deprecated_member_use_from_same_package
-export 'di/zen_reactive.dart' show ZenSubscription;
 
 // ===== CONTROLLERS & SERVICES =====
 export 'controllers/zen_controller.dart';
 export 'controllers/zen_service.dart';
 
-// ===== SCOPES & MODULES =====
+// ===== SCOPES, CONTAINERS & MODULES =====
+export 'core/zen_container.dart';
+export 'core/zen_container_observer.dart';
+export 'core/zen_override.dart';
 export 'core/zen_scope.dart';
 export 'core/zen_module.dart';
 
@@ -33,7 +33,10 @@ export 'widgets/builders/zen_infinite_query_when.dart';
 export 'widgets/builders/zen_mutation_when.dart';
 export 'widgets/components/zen_route.dart';
 export 'widgets/components/zen_loading_indicator.dart';
+export 'widgets/components/zen_listener.dart';
+export 'widgets/components/zen_selector.dart';
 export 'widgets/scope/zen_provider.dart' hide ZenScopeProvider;
+export 'widgets/scope/zen_root_scope.dart' hide ZenContainerProvider;
 export 'widgets/scope/zen_consumer.dart';
 export 'widgets/components/zen_view.dart';
 export 'widgets/builders/zen_effect_builder.dart';

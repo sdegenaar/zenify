@@ -1,3 +1,37 @@
+## [3.0.0]
+
+### Highlights & Breaking Changes
+- **Instantiable `ZenContainer` & `ZenRootScope` Widget (Zero-Singleton Architecture):** All runtime state (root `ZenScope`, child scope registry, loaded modules, `ZenQueryCache`, `ZenMutationQueue`, `ZenLifecycleManager`, reactive fetch/mutation counters, and `ZenQueryConsumer` refcount tracking) now lives on an instantiable `ZenContainer`. Wrap your app or widget tests in `ZenRootScope` for complete state isolation, multi-root Flutter trees, and zero `Zen.reset()` teardown — while existing `Zen.*` static calls continue working seamlessly as a thin facade over `ZenContainer.global`.
+- **Declarative `ZenOverride` & `ZenContainerObserver`:**
+  - `ZenOverride.value<T>(fake)` and `ZenOverride.lazy<T>(() => fake)` override both root and nested route/module/provider dependencies cleanly in tests and feature flags without modifying production modules.
+  - `ZenContainerObserver` provides structured lifecycle & error hooks (`onScopeCreated`, `onScopeDisposed`, `onDependencyRegistered`, `onDependencyDeleted`, `onQueryError`, `onMutationError`) for Crashlytics, Sentry, and analytics with built-in observer error isolation.
+- **First-Class `ZenListener<T>` & `ZenSelector<T, R>` Widgets:**
+  - `ZenListener<T>` triggers one-off UI side effects (toasts, dialogs, navigation) from any `ValueListenable` (`Rx<T>`, `RxComputed<T>`, `query.status`, `mutation.status`) with optional `listenWhen` and `fireImmediately` — with **zero child rebuilds**.
+  - `ZenSelector<T, R>` memoizes a derived slice from any `ValueListenable` (with optional custom `equals`) so leaf widgets rebuild strictly when their slice changes.
+- **Pit-of-Success API Unification (Breaking):**
+  - `ZenScope.find<T>()` and `ZenTestContainer.find<T>()` now return non-nullable **`T`** and throw `ZenDependencyNotFoundException` when missing — matching `Zen.find<T>()` and eliminating the `scope.find<T>()!` footgun. Use `scope.findOrNull<T>()` (introduced in `v2.6.0`) for optional lookup. `scope.require<T>()` remains available as a non-deprecated alias.
+  - `ZenConfig.applyEnvironment(ZenEnvironment environment)` is now strictly typed (removed untyped `dynamic` string input).
+- **Clean Pruning of `v2.6.0`-Deprecated Internals (Breaking):**
+  - Removed `ZenConfig.strictMode` and `ZenConfig.configure(strict: ...)`.
+  - Removed `ZenSubscription` (`lib/di/zen_reactive.dart`).
+  - Removed `RxResult`, `RxSuccess`, `RxFailure`, `RxErrorConfig`, `setRxErrorConfig`, `getRxErrorConfig`, `RxErrorHandling`, `RxAsyncErrorHandling`, `RxErrorUtils`, `RxCircuitBreaker`, `RxLogger`, deprecated `RxTesting` helpers, and all `try*` extension methods across `RxList`, `RxMap`, `RxSet`, `RxInt`, `RxDouble`, `RxBool`, `RxString`, `RxFuture`, and `RxComputed`. `RxException` remains exported from `lib/reactive/core/rx_exception.dart`.
+- **Migration Guide:** See [`doc/migration_v3_0_0.md`](doc/migration_v3_0_0.md) for concise before/after upgrade recipes.
+
+### Added
+- **`ZenContainer`:** Instantiable isolation boundary owning `rootScope`, `queryCache`, `mutationQueue`, `lifecycleManager`, `activeFetches`, `activeMutations`, per-key mutation counters, overrides, observers, and leak-proof `WeakReference`-backed `activeContainers` registry for DevTools. Exposes `Zen.container` for accessing `ZenContainer.global`.
+- **`ZenRootScope` Widget:** Binds an owned or borrowed `ZenContainer` and its `rootScope` into the widget tree with optional `modules`, `overrides`, `observers`, `storage`, `mutationHandlers`, `networkStream`, synchronous `onInit`, optional `loading` / `onError` startup gates (instant frame-1 render when omitted), `ZenRootScope.of(context)` / `maybeOf(context)`, and `context.zenContainer` / `context.zenContainerRequired`.
+- **`ZenOverride`:** `ZenOverride.value<T>(...)` and `ZenOverride.lazy<T>(..., alwaysNew: ...)` intercepting `put` / `putLazy` across root and nested scopes (including `ZenProvider.create`).
+- **`ZenContainerObserver`:** Abstract observer base class with `addObserver` / `removeObserver` / `observers` on `ZenContainer`.
+- **`ZenListener<T>` & `ZenSelector<T, R>`:** Zero-rebuild side-effect listener and slice-selecting widgets.
+- **Container-Scoped Query, Mutation & Debug APIs:** Optional `container:` parameter on `ZenQuery`, `ZenInfiniteQuery`, `ZenStreamQuery`, `ZenMutation` (including all 6 optimistic helpers `put`, `set`, `remove`, `listPut`, `listSet`, `listRemove`), `ZenQueryConsumer`, `ZenTestMode.forContainer()`, `ZenDebug.*`, `ZenHierarchyDebug.*`, and `ZenSystemStats.getStatsForContainers()`, plus auto-tracked, container-bound controller optimistic factories (`listPutMutation`, `listSetMutation`, `listRemoveMutation`, `putMutation`, `setMutation`, `removeMutation`) on `ZenControllerQueryExtension`.
+
+### Fixed
+- **Typed `ZenQueryConfig<T>(toJson: ...)` Merge Safety:** Fixed contravariant `toJson` type cast error when merging a typed `ZenQueryConfig<T>` against `ZenQueryConfig.defaults` or `ZenQueryClient` defaults.
+- **Controller `onInit()` Exception Safety:** Hardened `ZenScope._initializeController` and `ZenLifecycleManager.initializeController` with `restoreParentOnInitError()` so an exception thrown during `onInit()` never leaves `ZenController.currentParentController` corrupted.
+- **Multi-Container DevTools Compatibility:** Upgraded all 15 `ext.zenify.*` service extensions to aggregate across `ZenContainer.activeContainers` (skipping untouched `ZenContainer.global` when custom containers exist) while maintaining 100% wire compatibility with `zenify_devtools_extension` `v2.0.0`.
+
+---
+
 ## [2.6.0]
 
 ### Highlights & Upgrade Notes

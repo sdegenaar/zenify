@@ -32,20 +32,6 @@ class EmployeeProfileModule extends ZenModule {
     final navigationService = scope.find<NavigationService>();
     final employeeService = scope.find<EmployeeService>();
 
-    // Validate required dependencies
-    if (apiService == null) {
-      throw Exception('ApiService not found in scope hierarchy');
-    }
-    if (cacheService == null) {
-      throw Exception('CacheService not found in scope hierarchy');
-    }
-    if (navigationService == null) {
-      throw Exception('NavigationService not found in scope hierarchy');
-    }
-    if (employeeService == null) {
-      throw Exception('EmployeeService not found in scope hierarchy');
-    }
-
     // Register feature-specific services
     final employeeProfileService = EmployeeProfileService(
       apiService: apiService,
@@ -80,7 +66,7 @@ class EmployeeProfileModule extends ZenModule {
   Future<void> onDispose(ZenScope scope) async {
     ZenLogger.logInfo('🧹 Disposing Employee Profile Module...');
 
-    final employeeProfileService = scope.find<EmployeeProfileService>();
+    final employeeProfileService = scope.findOrNull<EmployeeProfileService>();
     employeeProfileService?.dispose();
 
     ZenLogger.logInfo('✅ Employee Profile Module disposed');

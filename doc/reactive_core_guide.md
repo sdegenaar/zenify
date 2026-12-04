@@ -71,11 +71,26 @@ final age = 25.obs();             // Rx<int>
 final isActive = true.obs();      // RxBool
 final items = <String>[].obs();   // RxList<String>
 ```
-### 2. **Observers**
-Widgets or functions that listen to reactive values and automatically update when values change.
-``` dart
+### 2. **Observers, Side-Effect Listeners & Selectors**
+Widgets that react to `Rx<T>` / `ValueListenable<T>` changes with surgical precision:
+```dart
 // UI automatically rebuilds when count changes
 ZenObserver(() => Text('Count: ${count.value}'))
+
+// Side effects (toasts, dialogs, navigation) with ZERO child rebuilds
+ZenListener<String?>(
+  listen: errorMessage,
+  listenWhen: (prev, curr) => curr != null && curr != prev,
+  listener: (context, msg) => showToast(context, msg!),
+  child: const CheckoutBody(),
+)
+
+// Leaf slice rebuilds on immutable state — skips unrelated field changes
+ZenSelector<UserState, String>(
+  rx: user,
+  selector: (state) => state.name,
+  builder: (context, name) => Text(name),
+)
 ```
 ### 3. **Reactivity Chain**
 Changes propagate automatically through the reactive system without manual notification.

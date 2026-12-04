@@ -1,14 +1,6 @@
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/reactive/reactive.dart';
-
-class _ThrowingRx<T> extends Rx<T> {
-  _ThrowingRx(super.initialValue);
-
-  @override
-  T get value => throw Exception('Getter failure');
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -23,11 +15,10 @@ void main() {
       expect(neg.sign, -1.0);
       expect(zero.sign, 0.0);
 
-      // Trigger error logging in convenience methods by passing invalid args
       final d = 10.0.obs();
       d.divide(0); // logs error internally
       expect(d.value, 10.0);
-      expect(d.tryDivide(2).isSuccess, isTrue);
+      d.divide(2);
       expect(d.value, 5.0);
     });
 
@@ -39,7 +30,7 @@ void main() {
       expect(n.value, 10);
 
       final base = 2.obs();
-      expect(base.tryPower(3).isSuccess, isTrue);
+      base.power(3);
       expect(base.value, 8);
     });
 
@@ -60,12 +51,11 @@ void main() {
       list.removeAt(999);
       list.replaceRange(0, 999, ['invalid']);
 
-      // Deprecated tryRemoveWhere still works
-      expect(list.tryRemoveWhere((e) => e == 'b').isSuccess, isTrue);
+      list.removeWhere((e) => e == 'b');
       expect(list.value, ['a', 'c']);
     });
 
-    test('RxMap refresh and error paths', () {
+    test('RxMap refresh and updateAll paths', () {
       final map = <String, int>{'a': 1}.obs();
       map.refresh();
 
@@ -73,7 +63,7 @@ void main() {
       expect(map['a'], 2);
     });
 
-    test('RxSet refresh and error paths', () {
+    test('RxSet refresh path', () {
       final set = <String>{'a', 'b'}.obs();
       set.refresh();
     });
@@ -85,69 +75,21 @@ void main() {
       );
     });
 
-    test('RxErrorHandling edge cases and fallbacks', () async {
-      final throwingRx = _ThrowingRx<String>('initial');
-
-      // valueOr fallback
-      expect(throwingRx.valueOr('fallback'), 'fallback');
-
-      // valueOrElse when fallback throws (default rethrows fallback error)
-      expect(
-        () => throwingRx.valueOrElse(() => throw Exception('Fallback crashed')),
-        throwsA(isA<Exception>()),
-      );
-
-      // valueOrElse when throwOnCriticalErrors is true
-      setRxErrorConfig(
-        const RxErrorConfig(throwOnCriticalErrors: true),
-      );
-      expect(
-        () =>
-            throwingRx.valueOrElse(() => throw Exception('Fallback crashed 2')),
-        throwsA(isA<RxException>()),
-      );
-      setRxErrorConfig(RxErrorConfig.defaultConfig);
-
-      // computeSafe when computation throws inside listener
-      final numRx = 10.obs();
-      final computed = numRx.computeSafe<int>((val) {
-        if (val < 0) throw Exception('Negative not allowed');
-        return val * 2;
-      });
-      expect(computed.value, 20);
-
-      numRx.value = -5; // triggers catch in listenSafe
-      expect(computed.value, isNull);
-
-      // updateFromAsync when operation throws
-      final asyncRx = 1.obs();
-      final res = await asyncRx.updateFromAsync((curr) async {
-        throw Exception('Async failure');
-      });
-      expect(res.isFailure, isTrue);
-    });
-
-    test(
-        'RxFuture tryGetData with standard Exception and refresh without factory',
-        () async {
+    test('RxFuture error wrapping and refresh without factory', () async {
       final completer = Completer<String>();
       final futureRx = RxFuture<String>(completer.future);
       completer.completeError(Exception('raw error'));
       await Future.delayed(Duration.zero);
       expect(futureRx.hasError, isTrue);
-      final res = futureRx.tryGetData();
-      expect(res.isFailure, isTrue);
-      expect(res.errorOrNull?.originalError, isA<Exception>());
+      expect(futureRx.originalError, isA<Exception>());
 
-      // RxFuture with currentFuture and completely empty RxFuture
       final withFuture = RxFuture<String>(Future.value('ok'));
       withFuture.refresh();
       final emptyFuture = RxFuture<String>();
-      emptyFuture.refresh(); // logs error internally when unable to refresh
+      emptyFuture.refresh();
 
-      // Factory RxFuture via deprecated tryRefresh
       final factoryFuture = RxFuture<String>.fromFactory(() async => 'fresh');
-      expect(factoryFuture.tryRefresh().isSuccess, isTrue);
+      factoryFuture.refresh();
       await Future.delayed(Duration.zero);
       expect(factoryFuture.data, 'fresh');
     });

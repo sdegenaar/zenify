@@ -4,8 +4,5 @@
 // Core DI system
 export 'zen_di.dart';
 
-// Reactive system components
-export 'zen_reactive.dart';
-
 // Lifecycle management
 export 'zen_lifecycle.dart';
