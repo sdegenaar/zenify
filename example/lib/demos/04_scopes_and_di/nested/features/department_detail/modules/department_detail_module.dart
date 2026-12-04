@@ -28,23 +28,6 @@ class DepartmentDetailModule extends ZenModule {
     final employeeService = scope.find<EmployeeService>();
     final navigationService = scope.find<NavigationService>();
 
-    // Validate required dependencies
-    if (apiService == null) {
-      throw Exception('ApiService not found in scope hierarchy');
-    }
-    if (cacheService == null) {
-      throw Exception('CacheService not found in scope hierarchy');
-    }
-    if (departmentService == null) {
-      throw Exception('DepartmentService not found in scope hierarchy');
-    }
-    if (employeeService == null) {
-      throw Exception('EmployeeService not found in scope hierarchy');
-    }
-    if (navigationService == null) {
-      throw Exception('NavigationService not found in scope hierarchy');
-    }
-
     // Register feature-specific services
     final teamService = TeamService(
       apiService: apiService,
@@ -78,7 +61,7 @@ class DepartmentDetailModule extends ZenModule {
   Future<void> onDispose(ZenScope scope) async {
     ZenLogger.logInfo('🧹 Disposing Department Detail Module...');
 
-    final teamService = scope.find<TeamService>();
+    final teamService = scope.findOrNull<TeamService>();
     teamService?.dispose();
 
     ZenLogger.logInfo('✅ Department Detail Module disposed');

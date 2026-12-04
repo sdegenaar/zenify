@@ -28,6 +28,6 @@ class TodoModule extends ZenModule {
 
     // Pre-load todos when the module initializes
     final todoService = scope.find<TodoService>();
-    await todoService?.loadTodos();
+    await todoService.loadTodos();
   }
 }

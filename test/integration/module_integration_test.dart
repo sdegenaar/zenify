@@ -140,9 +140,6 @@ class AuthModule extends ZenModule {
   void register(ZenScope scope) {
     // Find network service (should have been registered by NetworkModule)
     final networkService = scope.find<NetworkService>();
-    if (networkService == null) {
-      throw Exception('NetworkService dependency not found');
-    }
 
     // Register auth service with its dependencies
     final authService = AuthService(networkService: networkService);
@@ -162,9 +159,6 @@ class ProfileModule extends ZenModule {
   void register(ZenScope scope) {
     // Find auth service (should have been registered by AuthModule)
     final authService = scope.find<AuthService>();
-    if (authService == null) {
-      throw Exception('AuthService dependency not found');
-    }
 
     // Register profile repository
     final profileRepository = ProfileRepository(authService: authService);
@@ -228,13 +222,6 @@ class MockDepartmentsModule extends ZenModule {
     final apiService = scope.find<MockApiService>();
     final cacheService = scope.find<MockCacheService>();
 
-    if (apiService == null) {
-      throw Exception('MockApiService not found in scope hierarchy');
-    }
-    if (cacheService == null) {
-      throw Exception('MockCacheService not found in scope hierarchy');
-    }
-
     // Register department-level services
     scope.put<MockDepartmentService>(
       MockDepartmentService(
@@ -255,16 +242,6 @@ class MockDepartmentDetailModule extends ZenModule {
     final apiService = scope.find<MockApiService>();
     final cacheService = scope.find<MockCacheService>();
     final departmentService = scope.find<MockDepartmentService>();
-
-    if (apiService == null) {
-      throw Exception('MockApiService not found in scope hierarchy');
-    }
-    if (cacheService == null) {
-      throw Exception('MockCacheService not found in scope hierarchy');
-    }
-    if (departmentService == null) {
-      throw Exception('MockDepartmentService not found in scope hierarchy');
-    }
 
     // Register detail-level services
     scope.put<MockTeamService>(
@@ -317,7 +294,7 @@ void main() {
       // Verify that the module was registered
       final networkService = testScope.find<NetworkService>();
       expect(networkService, isNotNull);
-      expect(networkService!.initialized, true);
+      expect(networkService.initialized, true);
 
       // Clean up
       testScope.dispose();
@@ -340,8 +317,8 @@ void main() {
       expect(profileRepository, isNotNull);
 
       // Verify that dependencies are properly wired up
-      expect(authService!.networkService, same(networkService));
-      expect(profileRepository!.authService, same(authService));
+      expect(authService.networkService, same(networkService));
+      expect(profileRepository.authService, same(authService));
 
       // Clean up
       testScope.dispose();
@@ -371,12 +348,12 @@ void main() {
       expect(profileRepository, isNotNull);
 
       // Test 3: Verify controller dependencies are correctly wired
-      expect(authController!.authService, same(authService));
-      expect(profileController!.profileRepository, same(profileRepository));
+      expect(authController.authService, same(authService));
+      expect(profileController.profileRepository, same(profileRepository));
 
       // Test 4: Verify service dependencies are correctly wired
-      expect(authService!.networkService, same(networkService));
-      expect(profileRepository!.authService, same(authService));
+      expect(authService.networkService, same(networkService));
+      expect(profileRepository.authService, same(authService));
 
       // Test 5: Verify singleton behavior - same instances should be returned
       final authController2 = testScope.find<AuthController>();
@@ -426,7 +403,7 @@ void main() {
       expect(profileController.isLoading, isFalse);
 
       // Test 11: Verify service functionality
-      expect(networkService!.initialized, isTrue);
+      expect(networkService.initialized, isTrue);
       expect(authService.isLoggedIn, isFalse);
       expect(authService.token, isNull);
 
@@ -476,12 +453,12 @@ void main() {
       final profileController = testScope.find<ProfileController>();
 
       // Test login flow
-      final loginResult = await authController!.login('testuser', 'password');
+      final loginResult = await authController.login('testuser', 'password');
       expect(loginResult, true);
       expect(authController.isLoggedIn, true);
 
       // Test profile loading flow
-      await profileController!.loadProfile();
+      await profileController.loadProfile();
       expect(profileController.isLoading, false);
       expect(profileController.error, isNull);
       expect(profileController.profile, isNotNull);
@@ -506,7 +483,7 @@ void main() {
       // Verify that dependencies are registered in the scope
       final networkService = customScope.find<NetworkService>();
       expect(networkService, isNotNull);
-      expect(networkService!.initialized, true);
+      expect(networkService.initialized, true);
 
       // But not in the parent scope's own dependencies
       final rootNetworkService = testScope.findInThisScope<NetworkService>();
@@ -559,10 +536,10 @@ void main() {
       final profileController = testScope.find<ProfileController>();
 
       // Initially not logged in
-      expect(authController!.isLoggedIn, false);
+      expect(authController.isLoggedIn, false);
 
       // Try to load profile before login (should fail)
-      await profileController!.loadProfile();
+      await profileController.loadProfile();
       expect(profileController.error, isNotNull);
       expect(profileController.profile, isNull);
 
@@ -579,7 +556,7 @@ void main() {
 
       // Check that the entire dependency chain is properly connected
       final authService = testScope.find<AuthService>();
-      expect(authService!.isLoggedIn, true);
+      expect(authService.isLoggedIn, true);
       expect(authService.token, 'mock-token');
 
       // Clean up
@@ -605,7 +582,7 @@ void main() {
       testScope.putLazy<AuthService>(() {
         authServiceCreated = true;
         final networkService = testScope.find<NetworkService>();
-        return AuthService(networkService: networkService!);
+        return AuthService(networkService: networkService);
       });
 
       // Services should not be created yet
@@ -623,7 +600,7 @@ void main() {
       final authService2 = testScope.find<AuthService>();
 
       expect(authService2, same(authService));
-      expect(authService!.networkService, same(networkService));
+      expect(authService.networkService, same(networkService));
 
       // Clean up
       testScope.dispose();
@@ -646,13 +623,13 @@ void main() {
       // First access
       final networkService1 = testScope.find<NetworkService>();
       expect(networkService1, isNotNull);
-      expect(networkService1!.initialized, true);
+      expect(networkService1.initialized, true);
       expect(networkServiceCount, 1);
 
       // Second access should create new instance
       final networkService2 = testScope.find<NetworkService>();
       expect(networkService2, isNotNull);
-      expect(networkService2!.initialized, true);
+      expect(networkService2.initialized, true);
       expect(networkServiceCount, 2);
 
       // Should be different instances
@@ -712,7 +689,7 @@ void main() {
       final foundService = testScope.find<NetworkService>();
       expect(foundService, isNotNull);
       expect(foundService, same(testNetworkService));
-      expect(foundService!.initialized, isTrue);
+      expect(foundService.initialized, isTrue);
 
       testScope.dispose();
     });
@@ -752,8 +729,8 @@ void main() {
       expect(grandchildScope.find<AuthService>(), isNotNull);
 
       // Profile should only be in grandchild
-      expect(rootScope.find<ProfileRepository>(), isNull);
-      expect(childScope.find<ProfileRepository>(), isNull);
+      expect(rootScope.findOrNull<ProfileRepository>(), isNull);
+      expect(childScope.findOrNull<ProfileRepository>(), isNull);
       expect(grandchildScope.find<ProfileRepository>(), isNotNull);
 
       // Clean up
@@ -812,13 +789,13 @@ void main() {
               'DepartmentDetailScope should inherit DepartmentService from DepartmentsScope');
 
       // Verify the service was created with dependencies from root scope
-      expect(deptService!.apiService, same(apiService));
+      expect(deptService.apiService, same(apiService));
       expect(deptService.cacheService, same(cacheService));
 
       // Verify child scope has its own services too
       final teamService = departmentDetailScope!.find<MockTeamService>();
       expect(teamService, isNotNull);
-      expect(teamService!.departmentService, same(deptService));
+      expect(teamService.departmentService, same(deptService));
 
       expect(find.text('Success'), findsOneWidget);
     });

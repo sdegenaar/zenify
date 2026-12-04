@@ -1,59 +1,45 @@
 // lib/testing/zen_test_mode.dart
-import '../di/zen_di.dart';
+import '../core/zen_container.dart';
 import '../core/zen_scope.dart';
 import '../core/zen_logger.dart';
-import '../query/core/zen_query_cache.dart';
 
-/// Test mode utilities for easy mocking and test setup
+/// Test mode utilities for easy mocking and test setup.
 ///
-/// Provides a fluent API for setting up test dependencies and creating
-/// isolated test scopes.
-///
-/// Example:
-/// ```dart
-/// testWidgets('login flow', (tester) async {
-///   Zen.testMode()
-///     .mock<AuthService>(FakeAuthService())
-///     .mock<ApiClient>(MockApiClient());
-///
-///   await tester.pumpWidget(MyApp());
-///   // test...
-/// });
-/// ```
+/// Works on [ZenContainer.global] via `Zen.testMode()` or on any isolated
+/// [ZenContainer] via `container.testMode()`.
 class ZenTestMode {
-  ZenTestMode._() {
+  final ZenContainer _container;
+
+  ZenTestMode._(this._container) {
     // Automatically configure cache for testing when test mode is entered
-    ZenQueryCache.instance.configureForTesting(useRealTimers: false);
+    _container.queryCache.configureForTesting(useRealTimers: false);
     ZenLogger.logDebug(
         '🧪 Test Mode: Query cache configured (timers disabled)');
   }
 
-  static final ZenTestMode _instance = ZenTestMode._();
+  static final ZenTestMode _globalInstance = ZenTestMode._(ZenContainer.global);
 
-  /// Get the singleton test mode instance
-  factory ZenTestMode() => _instance;
+  /// Get the global test mode instance targeting [ZenContainer.global].
+  factory ZenTestMode() {
+    ZenContainer.global.queryCache.configureForTesting(useRealTimers: false);
+    return _globalInstance;
+  }
 
-  /// Replace a dependency with a mock/fake implementation
-  ///
-  /// This will forcefully delete the existing dependency and register
-  /// the mock in its place.
+  /// Create a test mode helper scoped to a specific [ZenContainer].
+  factory ZenTestMode.forContainer(ZenContainer container) =>
+      ZenTestMode._(container);
+
+  /// Replace a dependency with a mock/fake implementation.
   ZenTestMode mock<T>(T instance, {String? tag}) {
     ZenLogger.logDebug('🧪 Test Mode: Mocking $T${tag != null ? ':$tag' : ''}');
 
-    // Delete existing if present
-    Zen.delete<T>(tag: tag, force: true);
-
-    // Register mock
-    Zen.put<T>(instance, tag: tag);
+    _container.delete<T>(tag: tag, force: true);
+    _container.put<T>(instance, tag: tag);
 
     return this;
   }
 
-  /// Replace a dependency with a factory function
-  ///
-  /// Useful when you need to create a new instance for each test.
-  /// By default, creates a singleton on first access.
-  /// Set [alwaysNew] to true to create fresh instance each time.
+  /// Replace a dependency with a factory function.
   ZenTestMode mockLazy<T>(
     T Function() factory, {
     String? tag,
@@ -62,58 +48,32 @@ class ZenTestMode {
     ZenLogger.logDebug(
         '🧪 Test Mode: Mocking $T${tag != null ? ':$tag' : ''} (${alwaysNew ? 'always new' : 'lazy singleton'})');
 
-    Zen.delete<T>(tag: tag, force: true);
-    Zen.putLazy<T>(factory, tag: tag, alwaysNew: alwaysNew);
+    _container.delete<T>(tag: tag, force: true);
+    _container.putLazy<T>(factory, tag: tag, alwaysNew: alwaysNew);
 
     return this;
   }
 
-  /// Create an isolated test scope
-  ///
-  /// This creates a new scope that's completely isolated from other scopes,
-  /// useful for integration tests.
-  ///
-  /// Example:
-  /// ```dart
-  /// final testScope = Zen.testMode().isolatedScope();
-  /// testScope.put<AuthService>(FakeAuthService());
-  ///
-  /// // Use testScope in your test
-  /// // ...
-  ///
-  /// testScope.dispose(); // Clean up
-  /// ```
+  /// Create an isolated test scope inside this container.
   ZenScope isolatedScope({String? name}) {
     final scopeName =
         name ?? 'TestScope-${DateTime.now().millisecondsSinceEpoch}';
     ZenLogger.logDebug('🧪 Test Mode: Creating isolated scope: $scopeName');
 
-    return Zen.createScope(name: scopeName);
+    return _container.createScope(name: scopeName);
   }
 
-  /// Clear query cache (useful between tests)
-  ///
-  /// Example:
-  /// ```dart
-  /// setUp(() {
-  ///   Zen.testMode().clearQueryCache();
-  /// });
-  /// ```
+  /// Clear this container's query cache.
   ZenTestMode clearQueryCache() {
-    ZenQueryCache.instance.clear();
+    _container.queryCache.clear();
     ZenLogger.logDebug('🧪 Test Mode: Query cache cleared');
     return this;
   }
 
-  /// Reset all mocks and return to normal mode
-  ///
-  /// This is automatically called by Zen.reset() but can be called
-  /// explicitly if needed.
+  /// Reset query cache and re-enable real timers.
   void reset() {
     ZenLogger.logDebug('🧪 Test Mode: Reset');
-    // Clear query cache on reset
-    ZenQueryCache.instance.clear();
-    // Re-enable timers for production use
-    ZenQueryCache.instance.configureForTesting(useRealTimers: true);
+    _container.queryCache.clear();
+    _container.queryCache.configureForTesting(useRealTimers: true);
   }
 }

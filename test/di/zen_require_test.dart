@@ -107,15 +107,24 @@ void main() {
     });
 
     // -----------------------------------------------------------------------
-    // Key contrast: scope.find returns null, scope.require throws
+    // Unified v3.0.0 semantics: scope.find<T>() and scope.require<T>() both throw;
+    // scope.findOrNull<T>() is the explicit nullable lookup.
     // -----------------------------------------------------------------------
 
-    test('scope.find<T>() returns null when type is missing', () {
-      final result = scope.find<_ServiceB>();
+    test('scope.find<T>() throws ZenDependencyNotFoundException when missing',
+        () {
+      expect(
+        () => scope.find<_ServiceB>(),
+        throwsA(isA<ZenDependencyNotFoundException>()),
+      );
+    });
+
+    test('scope.findOrNull<T>() returns null when type is missing', () {
+      final result = scope.findOrNull<_ServiceB>();
       expect(result, isNull);
     });
 
-    test('scope.require<T>() throws where scope.find<T>() would return null',
+    test('scope.require<T>() throws where scope.findOrNull<T>() returns null',
         () {
       expect(
         () => scope.require<_ServiceB>(),

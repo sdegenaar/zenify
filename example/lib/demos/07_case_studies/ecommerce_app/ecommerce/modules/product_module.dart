@@ -32,7 +32,7 @@ class ProductModule extends ZenModule {
     ZenLogger.logInfo('ProductModule initialized');
 
     // Verify controllers are accessible
-    final homeController = scope.find<HomeController>();
+    final homeController = scope.findOrNull<HomeController>();
     ZenLogger.logDebug(
         'HomeController accessible in scope: ${homeController != null}');
   }

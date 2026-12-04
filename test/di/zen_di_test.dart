@@ -129,8 +129,7 @@ void main() {
       scope.put<TestController>(controller);
 
       final found = scope.find<TestController>();
-      expect(found, isNotNull);
-      expect(found!.value, 'scoped');
+      expect(found.value, 'scoped');
       expect(found, same(controller));
 
       // Should not be found in root scope
@@ -175,8 +174,7 @@ void main() {
 
       // Should be found from child scope (hierarchical lookup)
       final foundFromChild = childScope.find<TestController>();
-      expect(foundFromChild, isNotNull);
-      expect(foundFromChild!.value, 'hierarchical');
+      expect(foundFromChild.value, 'hierarchical');
 
       // But not when using findInThisScope
       final foundInChildOnly = childScope.findInThisScope<TestController>();
@@ -230,12 +228,12 @@ void main() {
 
       // First call
       final service1 = scope.find<TestService>();
-      expect(service1?.value, 'factory-1');
+      expect(service1.value, 'factory-1');
       expect(callCount, 1);
 
       // Second call should create new instance
       final service2 = scope.find<TestService>();
-      expect(service2?.value, 'factory-2');
+      expect(service2.value, 'factory-2');
       expect(callCount, 2);
 
       // Should be different instances
@@ -264,8 +262,7 @@ void main() {
 
       // Verify service was registered
       final service = scope.find<TestService>();
-      expect(service, isNotNull);
-      expect(service!.value, 'from module');
+      expect(service.value, 'from module');
     });
 
     test('should properly clean up with deleteAll', () {
@@ -396,8 +393,7 @@ void main() {
 
       // Verify chain works
       final foundDependent = scope.find<DependentService>();
-      expect(foundDependent, isNotNull);
-      expect(foundDependent!.dependency, same(baseService));
+      expect(foundDependent.dependency, same(baseService));
       expect(foundDependent.dependency.value, 'base');
     });
 
@@ -435,8 +431,7 @@ void main() {
       // Verify all can be found
       for (int i = 0; i < 5; i++) {
         final found = scope.find<TestService>(tag: 'tag-$i');
-        expect(found, isNotNull);
-        expect(found!.value, 'service-$i');
+        expect(found.value, 'service-$i');
         expect(found, same(services[i]));
       }
 

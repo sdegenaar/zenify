@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import '../../core/zen_container.dart';
 import '../../core/zen_logger.dart';
 import '../../query/core/zen_storage.dart';
 import '../../query/core/zen_query_cache.dart';
@@ -27,8 +28,15 @@ typedef ZenMutationDeadLetterCallback = void Function(
 /// network returns. Supports bounded retries and a persisted dead-letter queue
 /// so permanent errors never deadlock subsequent jobs.
 class ZenMutationQueue {
-  static final ZenMutationQueue instance = ZenMutationQueue._();
-  ZenMutationQueue._();
+  /// Global mutation queue facade backed by [ZenContainer.global].
+  static ZenMutationQueue get instance => ZenContainer.global.mutationQueue;
+
+  final ZenQueryCache? _queryCache;
+
+  ZenQueryCache get _cache => _queryCache ?? ZenContainer.global.queryCache;
+
+  /// Creates a [ZenMutationQueue] bound to [queryCache] (defaults to [ZenContainer.global.queryCache]).
+  ZenMutationQueue({ZenQueryCache? queryCache}) : _queryCache = queryCache;
 
   static const int defaultMaxRetries = 3;
 
@@ -81,9 +89,7 @@ class ZenMutationQueue {
     _storage = storage;
     if (_storage != null) {
       await _restore();
-      if (_queue.isNotEmpty &&
-          _registry.isNotEmpty &&
-          ZenQueryCache.instance.isOnline) {
+      if (_queue.isNotEmpty && _registry.isNotEmpty && _cache.isOnline) {
         unawaited(process());
       }
     }
@@ -136,7 +142,7 @@ class ZenMutationQueue {
     final job = _deadLetterJobs.removeAt(index).copyWith(retryCount: 0);
     _queue.add(job);
     _persist();
-    if (ZenQueryCache.instance.isOnline) {
+    if (_cache.isOnline) {
       unawaited(process());
     }
   }
@@ -156,7 +162,7 @@ class ZenMutationQueue {
   ///   or reaches `maxRetries`, it moves to [deadLetterJobs], [onDeadLetter]
   ///   is invoked, and FIFO replay continues with subsequent jobs.
   Future<void> process() async {
-    if (_isProcessing || _queue.isEmpty || !ZenQueryCache.instance.isOnline) {
+    if (_isProcessing || _queue.isEmpty || !_cache.isOnline) {
       return;
     }
 
@@ -165,7 +171,7 @@ class ZenMutationQueue {
         'Processing offline mutation queue (${_queue.length} jobs)...');
 
     try {
-      while (_queue.isNotEmpty && ZenQueryCache.instance.isOnline) {
+      while (_queue.isNotEmpty && _cache.isOnline) {
         final job = _queue.first;
 
         try {

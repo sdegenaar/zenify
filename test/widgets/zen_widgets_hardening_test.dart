@@ -178,7 +178,7 @@ void main() {
             child: Builder(
               builder: (ctx) {
                 captured = ctx.zenScopeRequired;
-                return Text(captured.find<String>(tag: 'a') ?? 'missing');
+                return Text(captured.findOrNull<String>(tag: 'a') ?? 'missing');
               },
             ),
           ),
@@ -209,14 +209,14 @@ void main() {
                       moduleBuilder: () => _ModC([]),
                       child: Builder(
                         builder: (c) =>
-                            Text(c.zenScopeRequired.find<String>(tag: 'c')!),
+                            Text(c.zenScopeRequired.find<String>(tag: 'c')),
                       ),
                     )
                   : ZenProvider(
                       scope: activeScope,
                       child: Builder(
                         builder: (c) =>
-                            Text(c.zenScopeRequired.find<String>(tag: 'val')!),
+                            Text(c.zenScopeRequired.find<String>(tag: 'val')),
                       ),
                     );
               return Column(
@@ -288,7 +288,7 @@ void main() {
             moduleBuilder: () => modA,
             page: Builder(
               builder: (ctx) =>
-                  Text(ctx.zenScopeRequired.find<String>(tag: 'a')!),
+                  Text(ctx.zenScopeRequired.find<String>(tag: 'a')),
             ),
           ),
         ),
@@ -305,7 +305,7 @@ void main() {
             moduleBuilder: () => flaky,
             page: Builder(
               builder: (ctx) =>
-                  Text(ctx.zenScopeRequired.find<String>(tag: 'status')!),
+                  Text(ctx.zenScopeRequired.find<String>(tag: 'status')),
             ),
           ),
         ),

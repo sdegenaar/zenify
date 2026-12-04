@@ -1,9 +1,8 @@
 // lib/reactive/async/rx_future.dart
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter/widgets.dart';
 import '../../core/zen_logger.dart';
 import '../core/rx_tracking.dart';
-import '../core/rx_error_handling.dart';
+import '../core/rx_exception.dart';
 
 /// A reactive wrapper for Future operations with state management
 class RxFuture<T> extends ValueNotifier<AsyncSnapshot<T>> {
@@ -91,14 +90,6 @@ class RxFuture<T> extends ValueNotifier<AsyncSnapshot<T>> {
     value = AsyncSnapshot.withData(ConnectionState.done, data);
   }
 
-  /// Manually set data state with error handling
-  @Deprecated('Use setData(data) instead. Will be removed in v3.0.0.')
-  RxResult<void> trySetData(T data) {
-    return RxResult.tryExecute(() {
-      value = AsyncSnapshot.withData(ConnectionState.done, data);
-    }, 'set future data');
-  }
-
   /// Manually set error state with enhanced error info
   void setError(Object error, [StackTrace? stackTrace]) {
     final rxError = error is RxException
@@ -131,24 +122,6 @@ class RxFuture<T> extends ValueNotifier<AsyncSnapshot<T>> {
     } else {
       ZenLogger.logError('RxFuture: No future or factory available to refresh');
     }
-  }
-
-  /// Refresh with error handling
-  @Deprecated('Use refresh() instead. Will be removed in v3.0.0.')
-  RxResult<void> tryRefresh() {
-    return RxResult.tryExecute(() {
-      if (_futureFactory != null) {
-        // If we have a factory, call it to create a new future
-        _executeFuture();
-      } else if (_currentFuture != null) {
-        // If we only have a current future, restart it by setting loading and re-watching
-        // Note: This won't actually re-execute the future logic, just reset the state
-        value = const AsyncSnapshot.waiting();
-        _watchFuture(_currentFuture!);
-      } else {
-        throw const RxException('No future or factory available to refresh');
-      }
-    }, 'refresh future');
   }
 
   // Enhanced getters with error handling
@@ -210,33 +183,6 @@ class RxFuture<T> extends ValueNotifier<AsyncSnapshot<T>> {
   T dataOr(T fallback) {
     RxTracking.track(this);
     return data ?? fallback;
-  }
-
-  /// Get data with error handling
-  @Deprecated('Use hasData / data / dataOr(fallback) instead. '
-      'Will be removed in v3.0.0.')
-  RxResult<T> tryGetData() {
-    RxTracking.track(this);
-    if (hasError) {
-      final err = error;
-      // coverage:ignore-start
-      final rxError = err is RxException
-          ? err
-          : RxException.withTimestamp(
-              'Future has error state',
-              originalError: err,
-            );
-      // coverage:ignore-end
-      return RxResult.failure(rxError);
-    }
-
-    if (!hasData) {
-      return RxResult.failure(
-        RxException.withTimestamp('Future has no data available'),
-      );
-    }
-
-    return RxResult.success(data as T);
   }
 
   /// Transform data if available

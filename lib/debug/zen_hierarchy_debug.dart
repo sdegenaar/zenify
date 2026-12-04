@@ -1,32 +1,37 @@
 // lib/debug/zen_hierarchy_debug.dart
-import 'zen_debug.dart';
-import 'package:zenify/core/core.dart';
-
-import '../di/zen_di.dart';
+import '../core/core.dart';
 import '../utils/zen_scope_inspector.dart';
 
 /// Debug utilities for building and analyzing Zen scope hierarchies
 /// Contains debug-specific functionality like dumping and visualization
 class ZenHierarchyDebug {
-  /// Build a complete hierarchy tree starting from root
-  static Map<String, dynamic> buildHierarchyTree([ZenScope? startScope]) {
-    final scope = startScope ?? Zen.rootScope; // coverage:ignore-line
+  /// Build a complete hierarchy tree starting from [startScope] (or container root).
+  static Map<String, dynamic> buildHierarchyTree([
+    ZenScope? startScope,
+    ZenContainer? container,
+  ]) {
+    final target = container ?? ZenContainer.global;
+    final scope = startScope ?? target.rootScope; // coverage:ignore-line
 
     return {
       'scope': ZenScopeInspector.toDebugMap(scope),
-      'children':
-          scope.childScopes.map((child) => buildHierarchyTree(child)).toList(),
+      'children': scope.childScopes
+          .map((child) => buildHierarchyTree(child, target))
+          .toList(),
     };
   }
 
-  /// Get comprehensive hierarchy information
-  static Map<String, dynamic> getCompleteHierarchyInfo() {
-    final rootScope = Zen.rootScope;
-    final allScopes = ZenDebug.allScopes;
+  /// Get comprehensive hierarchy information for [container].
+  static Map<String, dynamic> getCompleteHierarchyInfo({
+    ZenContainer? container,
+  }) {
+    final target = container ?? ZenContainer.global;
+    final rootScope = target.rootScope;
+    final allScopes = target.allScopes;
 
     return {
       'rootScope': ZenScopeInspector.toDebugMap(rootScope),
-      'hierarchy': buildHierarchyTree(rootScope),
+      'hierarchy': buildHierarchyTree(rootScope, target),
       'scopeStats': {
         'totalScopes': allScopes.length,
         'activeScopes': allScopes.where((s) => !s.isDisposed).length,
@@ -35,10 +40,11 @@ class ZenHierarchyDebug {
     };
   }
 
-  /// Dump the complete hierarchy as a formatted string
-  static String dumpCompleteHierarchy() {
+  /// Dump the complete hierarchy as a formatted string for [container].
+  static String dumpCompleteHierarchy({ZenContainer? container}) {
+    final target = container ?? ZenContainer.global;
     final buffer = StringBuffer();
-    final rootScope = Zen.rootScope;
+    final rootScope = target.rootScope;
 
     buffer.writeln('=== ZEN SCOPE HIERARCHY ===');
     buffer.writeln();

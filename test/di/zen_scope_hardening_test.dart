@@ -116,7 +116,7 @@ void main() {
 
       // Deleting String with tag 'v1' preserves int with tag 'v1'
       expect(scope.delete<String>(tag: 'v1'), isTrue);
-      expect(scope.find<String>(tag: 'v1'), isNull);
+      expect(scope.findOrNull<String>(tag: 'v1'), isNull);
       expect(scope.find<int>(tag: 'v1'), 42);
 
       // Subtype lookup by interface still works
@@ -125,7 +125,7 @@ void main() {
       expect(scope.find<_ApiClient>(tag: 'sub'), same(impl));
       expect(scope.exists<_ApiClient>(tag: 'sub'), isTrue);
       expect(scope.delete<_ApiClient>(tag: 'sub'), isTrue);
-      expect(scope.find<_RealApiClient>(tag: 'sub'), isNull);
+      expect(scope.findOrNull<_RealApiClient>(tag: 'sub'), isNull);
 
       // Permanent subtype registered under concrete type is protected when deleted via interface
       final permImpl = _RealApiClient();
@@ -155,10 +155,10 @@ void main() {
 
       scope.clearAll(force: false);
       expect(scope.find<_ApiClient>(tag: 'primary'), same(client));
-      expect(scope.find<String>(tag: 'temp-tag'), isNull);
+      expect(scope.findOrNull<String>(tag: 'temp-tag'), isNull);
 
       expect(scope.deleteByTag('primary', force: true), isTrue);
-      expect(scope.find<_ApiClient>(tag: 'primary'), isNull);
+      expect(scope.findOrNull<_ApiClient>(tag: 'primary'), isNull);
 
       scope.dispose();
     });

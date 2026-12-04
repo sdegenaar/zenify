@@ -314,22 +314,12 @@ extension ZenScopeExtension on BuildContext {
 
   /// Finds a dependency in the current scope
   T findInScope<T>({String? tag}) {
-    final scope = zenScopeRequired;
-    final result = scope.find<T>(tag: tag);
-    if (result == null) {
-      throw ZenDependencyNotFoundException(
-        typeName: T.toString(),
-        scopeName: scope.name ?? 'UnnamedScope',
-        tag: tag,
-      );
-    }
-    return result;
+    return zenScopeRequired.find<T>(tag: tag);
   }
 
   /// Finds a dependency in the current scope, returning null if not found
   T? findInScopeOrNull<T>({String? tag}) {
-    final scope = zenScope;
-    return scope?.find<T>(tag: tag);
+    return zenScope?.findOrNull<T>(tag: tag);
   }
 }
 
@@ -344,6 +334,8 @@ class _SingleItemModule<T extends Object> extends ZenModule {
 
   @override
   void register(ZenScope scope) {
-    scope.put<T>(_create());
+    if (!scope.container.hasOverride<T>()) {
+      scope.put<T>(_create());
+    }
   }
 }

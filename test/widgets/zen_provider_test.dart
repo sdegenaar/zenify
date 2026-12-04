@@ -50,7 +50,7 @@ class DependentModule extends ZenModule {
   @override
   void register(ZenScope scope) {
     // This module depends on TestService from TestModule
-    final service = scope.find<TestService>();
+    final service = scope.findOrNull<TestService>();
     if (service != null) {
       scope.put<String>(service.getValue(), tag: 'serviceValue');
     } else {
@@ -228,7 +228,7 @@ void main() {
       // Verify that child-specific dependency is only in child scope
       final serviceValue = childScope.find<String>(tag: 'serviceValue');
       expect(serviceValue, equals('test-value'));
-      expect(parentScope.find<String>(tag: 'serviceValue'), isNull);
+      expect(parentScope.findOrNull<String>(tag: 'serviceValue'), isNull);
     });
 
     testWidgets(
@@ -376,8 +376,9 @@ void main() {
             child: Builder(
               builder: (context) {
                 final scope = ZenProvider.of(context);
-                final hasCtrl = scope.find<CounterController>() != null;
-                final hasSvc = scope.find<String>(tag: 'serviceValue') != null;
+                final hasCtrl = scope.findOrNull<CounterController>() != null;
+                final hasSvc =
+                    scope.findOrNull<String>(tag: 'serviceValue') != null;
                 return Text('ctrl=$hasCtrl,svc=$hasSvc');
               },
             ),
@@ -397,8 +398,9 @@ void main() {
             child: Builder(
               builder: (context) {
                 final scope = ZenProvider.of(context);
-                final hasCtrl = scope.find<CounterController>() != null;
-                final hasSvc = scope.find<String>(tag: 'serviceValue') != null;
+                final hasCtrl = scope.findOrNull<CounterController>() != null;
+                final hasSvc =
+                    scope.findOrNull<String>(tag: 'serviceValue') != null;
                 return Text('ctrl=$hasCtrl,svc=$hasSvc');
               },
             ),

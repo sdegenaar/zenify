@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Zenify</h1>
   <p><em>The state management framework that works the way Flutter works.</em></p>
-  <p><b>Automatic Query Caching • Scoped DI with Auto-Disposal • Offline-First • No Code Generation</b></p>
+  <p><b>Zero-Singleton Containers • Automatic Query Caching • Scoped DI with Auto-Disposal • Offline-First • No Code Generation</b></p>
 </div>
 
 [![pub package](https://img.shields.io/pub/v/zenify.svg)](https://pub.dev/packages/zenify)
@@ -10,21 +10,33 @@
 [![codecov](https://codecov.io/gh/sdegenaar/zenify/branch/main/graph/badge.svg)](https://codecov.io/gh/sdegenaar/zenify)
 [![license: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Zenify is a complete Flutter state management framework with a built-in TanStack Query engine, offline-first resilience, and hierarchical dependency injection — with zero boilerplate and no code generation.**
+**Zenify is a complete Flutter state management framework with instantiable `ZenContainer` isolation, a built-in TanStack Query engine, offline-first resilience, and hierarchical dependency injection — with zero boilerplate, zero third-party dependencies, and no code generation.**
 
 ```dart
-// Hierarchical DI with automatic cleanup
-scope.put<UserService>(UserService());
-final service = scope.require<UserService>();
+// Zero-singleton root container with declarative overrides & observability
+runApp(
+  ZenRootScope(
+    storage: myStorage,
+    modules: [AppModule()],
+    observers: [CrashlyticsObserver()],
+    child: const MyApp(),
+  ),
+);
 
-// Reactive state that just works
+// Hierarchical DI with automatic cleanup (non-nullable find!)
+scope.put<UserService>(UserService());
+final service = scope.find<UserService>();
+
+// Reactive state, zero-rebuild side effects & leaf slice selection
 final count = 0.obs();
 ZenObserver(() => Text('${count.value}'))  // Auto-rebuilds
+ZenListener<String?>(listen: errorMsg, listener: (ctx, msg) => showToast(ctx, msg!), child: body)
+ZenSelector<User, String>(rx: user, selector: (u) => u.name, builder: (_, name) => Text(name))
 
 // Infinite scroll — automatic page management with memory bounds
 final feed = ZenInfiniteQuery<PostPage>(
   queryKey: 'feed',
-  maxPages: 5,                    // 🚀 NEW: cap pages in RAM, evicts oldest
+  maxPages: 5,                    // Cap pages in RAM, evicts oldest
   initialPageParam: 1,
   infiniteFetcher: (page, _) => api.getPosts(page: page),
   getNextPageParam: (lastPage, all) => lastPage.hasMore ? all.length + 1 : null,
@@ -103,6 +115,9 @@ This isn't just a design goal — it's enforced throughout the entire framework.
 The result: what you see in your widget tree is *exactly* what resolves your dependencies. Zenify is predictable, deeply linkable, and fully `BuildContext`-safe from the ground up — not as a documented limitation, but as an architectural guarantee.
 
 ---
+
+> **Upgrading from v2.x to v3.0.0?** `Zen.*` remains fully supported as a facade over `ZenContainer.global`; adopting `ZenRootScope` is incremental.
+> [V3.0.0 Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v3_0_0.md)
 
 > **Coming from GetX?** The `.obs()` reactive syntax and DI verbs (`put`, `find`, `delete`) will feel familiar. Most migration is mechanical.
 > [GetX Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_guide.md)
@@ -231,17 +246,23 @@ flowchart TD
 
 ```yaml
 dependencies:
-  zenify: ^2.6.0
+  zenify: ^3.0.0
 ```
 
 ### 2. Initialize
 
 ```dart
 void main() {
-  Zen.init();
-  runApp(const MyApp());
+  runApp(
+    ZenRootScope(
+      modules: [AppModule()],
+      child: const MyApp(),
+    ),
+  );
 }
 ```
+
+> Prefer the classic imperative style? `Zen.init(); runApp(const MyApp());` continues to work identically via `ZenContainer.global`.
 
 ### 3. Create a Controller
 
@@ -706,34 +727,41 @@ void main() {
 
 ## 🧪 Testing
 
-Built for testing from the ground up:
+Built for zero-boilerplate, parallel-safe testing from the ground up — **no `Zen.reset()` required**:
 
 ```dart
 void main() {
-  setUp(() {
-    Zen.testMode().clearQueryCache();
-  });
-  tearDown(() => Zen.reset());
-
-  test('counter increments', () {
-    final controller = CounterController();
-    controller.onInit();
-    controller.increment();
-    expect(controller.count.value, 1);
-    controller.dispose();
-  });
-
-  test('mock dependencies', () {
-    Zen.testMode().mock<ApiClient>(FakeApiClient());
-    // All code that calls Zen.find<ApiClient>() gets the mock
+  testWidgets('isolated widget test with declarative overrides', (tester) async {
+    await tester.pumpWidget(
+      ZenRootScope(
+        modules: [AppModule()],
+        overrides: [
+          ZenOverride.value<ApiClient>(FakeApiClient()),
+          ZenOverride.lazy<PaymentGateway>(() => FakePaymentGateway()),
+        ],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Mocked Data'), findsOneWidget);
   });
 
-  test('query with in-memory storage', () async {
-    Zen.queryCache.setStorage(InMemoryStorage()); // built-in, zero deps
+  test('isolated pure-Dart container test', () async {
+    final container = ZenContainer(
+      overrides: [ZenOverride.value<ApiClient>(FakeApiClient())],
+    );
+    addTearDown(container.dispose);
+
+    container.queryCache.setStorage(InMemoryStorage()); // built-in, zero deps
     final q = ZenQuery<String>(
       queryKey: 'test',
+      container: container,
       fetcher: (_) async => 'hello',
-      config: ZenQueryConfig(persist: true, toJson: (s) => {'v': s}, fromJson: (j) => j['v']),
+      config: ZenQueryConfig(
+        persist: true,
+        toJson: (s) => {'v': s},
+        fromJson: (j) => j['v'] as String,
+      ),
     );
     await q.fetch();
     expect(q.data.value, 'hello');
@@ -792,13 +820,17 @@ Zenify has a separate DevTools extension package for real-time inspection and de
 
 ```yaml
 dev_dependencies:
-  zenify_devtools_extension: ^1.0.0
+  zenify_devtools_extension: ^2.0.0
 ```
 
 ```dart
 void main() {
-  Zen.init(registerDevTools: true); // registers extensions automatically
-  runApp(const MyApp());
+  runApp(
+    const ZenRootScope(
+      registerDevTools: true, // registers extensions automatically (multi-container aware)
+      child: MyApp(),
+    ),
+  );
 }
 ```
 
@@ -840,6 +872,7 @@ void main() {
 - [State Management Patterns](https://github.com/sdegenaar/zenify/blob/main/doc/state_management_patterns.md)
 - [Testing Guide](https://github.com/sdegenaar/zenify/blob/main/doc/testing_guide.md)
 - [GoRouter Integration](https://github.com/sdegenaar/zenify/blob/main/doc/gorouter_guide.md)
+- [V3.0.0 Migration Guide](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v3_0_0.md)
 - [GetX Migration Guide](https://github.com/sdegenaar/zenify/blob/main/doc/migration_guide.md)
 
 ### Demos & Showcase
@@ -881,7 +914,7 @@ MIT License — see [LICENSE](LICENSE) file
 
 Using **Antigravity**, **Cursor**, **Claude Code**, or another AI coding assistant?
 
-Zenify ships an official **AI Mastery Skill** that teaches your assistant the exact V2 API — correct `ZenModule.register()` syntax, `ZenRoute(moduleBuilder:, page:)` params, `ZenService` auto-permanent semantics, and every anti-pattern to avoid. Without it, AI tools tend to generate V1-style or GetX-style code that won't compile in V2.
+Zenify ships an official **AI Mastery Skill** that teaches your assistant the exact V3 API — `ZenRootScope`, `ZenContainer`, `ZenOverride`, `ZenContainerObserver`, `ZenListener`, `ZenSelector`, non-nullable `scope.find<T>()`, `ZenRoute(moduleBuilder:, page:)` params, `ZenService` auto-permanent semantics, and every anti-pattern to avoid.
 
 **Add the skill to your project (one command):**
 
@@ -894,7 +927,7 @@ curl -sSL https://raw.githubusercontent.com/sdegenaar/zenify/main/.agents/skills
 
 Or copy it manually from [`.agents/skills/zenify/SKILL.md`](.agents/skills/zenify/SKILL.md).
 
-Once added, any Antigravity/Cursor/Claude Code session in your project will automatically load Zenify mastery — producing idiomatic, correct V2 code from the first prompt.
+Once added, any Antigravity/Cursor/Claude Code session in your project will automatically load Zenify mastery — producing idiomatic, correct V3 code from the first prompt.
 
 ---
 

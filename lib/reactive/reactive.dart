@@ -16,10 +16,9 @@ export 'extensions/rx_set_extensions.dart';
 // Transformations and utilities
 export 'utils/rx_transformations.dart';
 export 'utils/rx_timing.dart';
-export 'utils/rx_logger.dart';
 
-//Testing
+// Testing
 export 'testing/rx_testing.dart';
 
-//Error Handling
-export 'core/rx_error_handling.dart';
+// Reactive exception
+export 'core/rx_exception.dart';

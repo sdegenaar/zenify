@@ -700,7 +700,7 @@ class AppModule extends ZenModule {
 class FeatureModule extends ZenModule {
   @override
   void register(ZenScope scope) {
-    final db = scope.find<DatabaseService>()!;  // From parent scope
+    final db = scope.find<DatabaseService>();  // From parent scope
     scope.put<FeatureRepository>(FeatureRepository(db));
     scope.put<FeatureController>(FeatureController());
   }
@@ -987,7 +987,7 @@ class ProductModule extends ZenModule {
 
   @override
   void register(ZenScope scope) {
-    final product = scope.find<ProductService>()!.getProduct(productId);
+    final product = scope.find<ProductService>().getProduct(productId);
     scope.put<ProductDetailController>(ProductDetailController(product));
   }
 }

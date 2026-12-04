@@ -33,6 +33,6 @@ class AppModule extends ZenModule {
 
     // Pre-load products
     final productService = scope.find<ProductService>();
-    await productService?.getProducts();
+    await productService.getProducts();
   }
 }

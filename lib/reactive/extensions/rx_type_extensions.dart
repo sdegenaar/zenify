@@ -1,13 +1,7 @@
 // lib/reactive/extensions/rx_type_extensions.dart
-// ignore_for_file: deprecated_member_use_from_same_package
 import '../../core/zen_logger.dart';
 import '../core/rx_value.dart';
 import '../core/rx_tracking.dart';
-import '../core/rx_error_handling.dart';
-
-const _kTryDeprecated =
-    'Use primary Rx methods with standard Dart try/catch instead. '
-    'Will be removed in v3.0.0.';
 
 // ============================================================================
 // NUMERIC EXTENSIONS
@@ -15,71 +9,6 @@ const _kTryDeprecated =
 
 /// Extensions for reactive integers
 extension RxIntExtensions on Rx<int> {
-  // ============================================================================
-  // TRY* METHODS (Deprecated — removed in v3.0.0)
-  // ============================================================================
-
-  /// Increment with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryIncrement([int step = 1]) {
-    return RxResult.tryExecute(() {
-      value = value + step;
-    }, 'increment by $step');
-  }
-
-  /// Decrement with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryDecrement([int step = 1]) {
-    return RxResult.tryExecute(() {
-      value = value - step;
-    }, 'decrement by $step');
-  }
-
-  /// Multiply with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryMultiply(num factor) {
-    return RxResult.tryExecute(() {
-      value = (value * factor).round();
-    }, 'multiply by $factor');
-  }
-
-  /// Divide with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryDivide(num divisor) {
-    return RxResult.tryExecute(() {
-      if (divisor == 0) {
-        throw const RxException('Division by zero');
-      }
-      value = (value / divisor).round();
-    }, 'divide by $divisor');
-  }
-
-  /// Modulo with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryModulo(int divisor) {
-    return RxResult.tryExecute(() {
-      if (divisor == 0) {
-        throw const RxException('Modulo by zero');
-      }
-      value = value % divisor;
-    }, 'modulo by $divisor');
-  }
-
-  /// Power with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryPower(int exponent) {
-    return RxResult.tryExecute(() {
-      if (exponent < 0) {
-        throw const RxException('Negative exponent not supported for integers');
-      }
-      var result = 1;
-      for (var i = 0; i < exponent; i++) {
-        result *= value;
-      }
-      value = result;
-    }, 'raise to power $exponent');
-  }
-
   // ============================================================================
   // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
@@ -167,45 +96,6 @@ extension RxIntExtensions on Rx<int> {
 
 /// Extensions for reactive doubles
 extension RxDoubleExtensions on Rx<double> {
-  // ============================================================================
-  // TRY* METHODS (Deprecated — removed in v3.0.0)
-  // ============================================================================
-
-  /// Increment with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryIncrement([double step = 1.0]) {
-    return RxResult.tryExecute(() {
-      value = value + step;
-    }, 'increment by $step');
-  }
-
-  /// Decrement with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryDecrement([double step = 1.0]) {
-    return RxResult.tryExecute(() {
-      value = value - step;
-    }, 'decrement by $step');
-  }
-
-  /// Multiply with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryMultiply(num factor) {
-    return RxResult.tryExecute(() {
-      value = value * factor;
-    }, 'multiply by $factor');
-  }
-
-  /// Divide with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryDivide(num divisor) {
-    return RxResult.tryExecute(() {
-      if (divisor == 0) {
-        throw const RxException('Division by zero');
-      }
-      value = value / divisor;
-    }, 'divide by $divisor');
-  }
-
   // ============================================================================
   // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
@@ -302,34 +192,6 @@ extension RxDoubleExtensions on Rx<double> {
 /// Extensions for reactive booleans
 extension RxBoolExtensions on Rx<bool> {
   // ============================================================================
-  // TRY* METHODS (Deprecated — removed in v3.0.0)
-  // ============================================================================
-
-  /// Toggle with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryToggle() {
-    return RxResult.tryExecute(() {
-      value = !value;
-    }, 'toggle boolean');
-  }
-
-  /// Set to true with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> trySetTrue() {
-    return RxResult.tryExecute(() {
-      value = true;
-    }, 'set to true');
-  }
-
-  /// Set to false with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> trySetFalse() {
-    return RxResult.tryExecute(() {
-      value = false;
-    }, 'set to false');
-  }
-
-  // ============================================================================
   // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================
 
@@ -367,66 +229,6 @@ extension RxBoolExtensions on Rx<bool> {
 
 /// Extensions for reactive strings
 extension RxStringExtensions on Rx<String> {
-  // ============================================================================
-  // TRY* METHODS (Deprecated — removed in v3.0.0)
-  // ============================================================================
-
-  /// Append text with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryAppend(String text) {
-    return RxResult.tryExecute(() {
-      value = value + text;
-    }, 'append text');
-  }
-
-  /// Prepend text with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryPrepend(String text) {
-    return RxResult.tryExecute(() {
-      value = text + value;
-    }, 'prepend text');
-  }
-
-  /// Clear with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryClear() {
-    return RxResult.tryExecute(() {
-      value = '';
-    }, 'clear string');
-  }
-
-  /// Convert to uppercase with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryToUpperCase() {
-    return RxResult.tryExecute(() {
-      value = value.toUpperCase();
-    }, 'convert to uppercase');
-  }
-
-  /// Convert to lowercase with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryToLowerCase() {
-    return RxResult.tryExecute(() {
-      value = value.toLowerCase();
-    }, 'convert to lowercase');
-  }
-
-  /// Trim with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryTrim() {
-    return RxResult.tryExecute(() {
-      value = value.trim();
-    }, 'trim string');
-  }
-
-  /// Replace with error handling
-  @Deprecated(_kTryDeprecated)
-  RxResult<void> tryReplace(Pattern from, String replace) {
-    return RxResult.tryExecute(() {
-      value = value.replaceAll(from, replace);
-    }, 'replace in string');
-  }
-
   // ============================================================================
   // PRIMARY MUTATION METHODS (direct, allocation-free hot paths)
   // ============================================================================

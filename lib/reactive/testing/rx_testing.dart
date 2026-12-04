@@ -1,12 +1,8 @@
 // lib/reactive/testing/rx_testing.dart
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'dart:async';
 
 import '../core/rx_value.dart';
-import '../core/rx_error_handling.dart';
-
-const _kRxResultTestingDeprecated =
-    'RxResult and RxErrorConfig are deprecated and will be removed in v3.0.0.';
+import '../core/rx_exception.dart';
 
 /// Testing utilities for reactive values
 class RxTesting {
@@ -34,41 +30,6 @@ class RxTesting {
         throw Exception(
             'Expected original error of type $expectedOriginalError but got ${e.originalError?.runtimeType}');
       }
-    }
-  }
-
-  /// Test that an RxResult is failure with specific error
-  @Deprecated(_kRxResultTestingDeprecated)
-  static void expectRxFailure<T>(
-    RxResult<T> result,
-    String expectedMessage,
-  ) {
-    if (result.isSuccess) {
-      throw Exception(
-          'Expected RxResult.failure but got success with value: ${result.value}');
-    }
-
-    final error = result.errorOrNull!;
-    if (!error.message.contains(expectedMessage)) {
-      throw Exception(
-          'Expected error message containing "$expectedMessage" but got "${error.message}"');
-    }
-  }
-
-  /// Test that an RxResult is success with specific value
-  @Deprecated(_kRxResultTestingDeprecated)
-  static void expectRxSuccess<T>(
-    RxResult<T> result,
-    T expectedValue,
-  ) {
-    if (result.isFailure) {
-      throw Exception(
-          'Expected RxResult.success but got failure: ${result.errorOrNull}');
-    }
-
-    if (result.value != expectedValue) {
-      throw Exception(
-          'Expected success value $expectedValue but got ${result.value}');
     }
   }
 
@@ -127,61 +88,6 @@ class RxTesting {
   /// Create a mock reactive value for testing
   static Rx<T> createMock<T>(T initialValue) {
     return Rx<T>(initialValue);
-  }
-
-  /// Test error configuration
-  @Deprecated(_kRxResultTestingDeprecated)
-  static void withErrorConfig(
-    RxErrorConfig config,
-    void Function() test,
-  ) {
-    final originalConfig = getRxErrorConfig();
-    setRxErrorConfig(config);
-
-    try {
-      test();
-    } finally {
-      setRxErrorConfig(originalConfig);
-    }
-  }
-
-  /// Test with silent error logging
-  @Deprecated(_kRxResultTestingDeprecated)
-  static void withSilentErrors(void Function() test) {
-    withErrorConfig(
-      const RxErrorConfig(logErrors: false),
-      test,
-    );
-  }
-
-  /// Test with custom error logger
-  @Deprecated(_kRxResultTestingDeprecated)
-  static void withErrorLogger(
-    void Function(RxException error) logger,
-    void Function() test,
-  ) {
-    withErrorConfig(
-      RxErrorConfig(customLogger: logger),
-      test,
-    );
-  }
-
-  /// Verify that a specific number of errors were logged
-  @Deprecated(_kRxResultTestingDeprecated)
-  static void expectErrorCount(
-    int expectedCount,
-    void Function() test,
-  ) {
-    int errorCount = 0;
-
-    withErrorLogger(
-      (error) => errorCount++,
-      test,
-    );
-
-    if (errorCount != expectedCount) {
-      throw Exception('Expected $expectedCount errors but got $errorCount');
-    }
   }
 
   /// Test multiple reactive values for consistency

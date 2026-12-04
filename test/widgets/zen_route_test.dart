@@ -68,7 +68,7 @@ class ChildModule extends ZenModule {
 
   @override
   void register(ZenScope scope) {
-    final parentService = scope.find<ParentService>()!;
+    final parentService = scope.find<ParentService>();
     scope.put<ChildService>(ChildService(parentService));
   }
 

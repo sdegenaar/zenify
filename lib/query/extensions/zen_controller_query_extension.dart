@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../../controllers/zen_controller.dart';
+import '../../core/zen_container.dart';
 import '../../core/zen_scope.dart';
 import '../core/zen_cancel_token.dart';
 import '../core/zen_query_config.dart';
@@ -13,22 +14,8 @@ import '../logic/zen_stream_query.dart';
 ///
 /// Guarantees automatic disposal with the owning controller regardless of whether
 /// the query/mutation is initialized eagerly in `onInit()` or lazily in a
-/// `late final` field read for the first time during `build()`.
-///
-/// Example:
-/// ```dart
-/// class UserController extends ZenController {
-///   late final userQuery = query<User>(
-///     queryKey: 'user:current',
-///     fetcher: (token) => api.getCurrentUser(cancelToken: token),
-///   );
-///
-///   late final updateProfile = mutation<User, UpdateProfileArgs>(
-///     mutationKey: 'user:update',
-///     mutationFn: (args) => api.updateProfile(args),
-///   );
-/// }
-/// ```
+/// `late final` field read for the first time during `build()`, and automatically
+/// binds to the controller's owning [ZenContainer].
 extension ZenControllerQueryExtension on ZenController {
   /// Create a [ZenQuery] explicitly tracked and auto-disposed by this controller.
   ZenQuery<T> query<T>({
@@ -37,6 +24,7 @@ extension ZenControllerQueryExtension on ZenController {
     ZenQueryConfig? config,
     T? initialData,
     ZenScope? scope,
+    ZenContainer? container,
     bool autoDispose = true,
     bool registerInCache = true,
     bool enabled = true,
@@ -52,6 +40,7 @@ extension ZenControllerQueryExtension on ZenController {
         config: config,
         initialData: initialData,
         scope: scope,
+        container: container ?? scope?.container ?? this.container,
         autoDispose: autoDispose,
         registerInCache: registerInCache,
         enabled: enabled,
@@ -72,6 +61,7 @@ extension ZenControllerQueryExtension on ZenController {
     ZenQueryConfig? config,
     List<T>? initialData,
     ZenScope? scope,
+    ZenContainer? container,
     bool autoDispose = true,
     bool enabled = true,
     List<String>? tags,
@@ -90,6 +80,7 @@ extension ZenControllerQueryExtension on ZenController {
         config: config,
         initialData: initialData,
         scope: scope,
+        container: container ?? scope?.container ?? this.container,
         autoDispose: autoDispose,
         enabled: enabled,
         tags: tags,
@@ -104,6 +95,7 @@ extension ZenControllerQueryExtension on ZenController {
     ZenQueryConfig? config,
     T? initialData,
     ZenScope? scope,
+    ZenContainer? container,
     bool autoDispose = true,
     bool autoSubscribe = true,
     List<String>? tags,
@@ -118,6 +110,7 @@ extension ZenControllerQueryExtension on ZenController {
         config: config,
         initialData: initialData,
         scope: scope,
+        container: container ?? scope?.container ?? this.container,
         autoDispose: autoDispose,
         autoSubscribe: autoSubscribe,
         tags: tags,
@@ -145,6 +138,7 @@ extension ZenControllerQueryExtension on ZenController {
     double retryBackoffMultiplier = 2.0,
     bool exponentialBackoff = true,
     bool retryWithJitter = true,
+    ZenContainer? container,
   }) {
     if (isDisposed) {
       throw StateError('Cannot create mutation on disposed controller');
@@ -164,6 +158,157 @@ extension ZenControllerQueryExtension on ZenController {
         retryBackoffMultiplier: retryBackoffMultiplier,
         exponentialBackoff: exponentialBackoff,
         retryWithJitter: retryWithJitter,
+        container: container ?? this.container,
+      ),
+    );
+  }
+
+  /// Create an auto-tracked, container-bound optimistic list-append/prepend mutation.
+  ZenMutation<TData, TData> listPutMutation<TData>({
+    required Object queryKey,
+    String? mutationKey,
+    required Future<TData> Function(TData item) mutationFn,
+    bool addToStart = true,
+    void Function(TData data, TData item, Object? context)? onSuccess,
+    void Function(Object error, TData item)? onError,
+    ZenContainer? container,
+  }) {
+    if (isDisposed) {
+      throw StateError('Cannot create mutation on disposed controller');
+    }
+    return trackController(
+      ZenMutation.listPut<TData>(
+        queryKey: queryKey,
+        mutationKey: mutationKey,
+        mutationFn: mutationFn,
+        addToStart: addToStart,
+        onSuccess: onSuccess,
+        onError: onError,
+        container: container ?? this.container,
+      ),
+    );
+  }
+
+  /// Create an auto-tracked, container-bound optimistic list-update mutation.
+  ZenMutation<TData, TData> listSetMutation<TData>({
+    required Object queryKey,
+    String? mutationKey,
+    required Future<TData> Function(TData item) mutationFn,
+    required bool Function(TData item, TData updated) where,
+    void Function(TData data, TData item, Object? context)? onSuccess,
+    void Function(Object error, TData item)? onError,
+    ZenContainer? container,
+  }) {
+    if (isDisposed) {
+      throw StateError('Cannot create mutation on disposed controller');
+    }
+    return trackController(
+      ZenMutation.listSet<TData>(
+        queryKey: queryKey,
+        mutationKey: mutationKey,
+        mutationFn: mutationFn,
+        where: where,
+        onSuccess: onSuccess,
+        onError: onError,
+        container: container ?? this.container,
+      ),
+    );
+  }
+
+  /// Create an auto-tracked, container-bound optimistic list-remove mutation.
+  ZenMutation<void, TData> listRemoveMutation<TData>({
+    required Object queryKey,
+    String? mutationKey,
+    required Future<void> Function(TData item) mutationFn,
+    required bool Function(TData item, TData toRemove) where,
+    void Function(TData item, Object? context)? onSuccess,
+    void Function(Object error, TData item)? onError,
+    ZenContainer? container,
+  }) {
+    if (isDisposed) {
+      throw StateError('Cannot create mutation on disposed controller');
+    }
+    return trackController(
+      ZenMutation.listRemove<TData>(
+        queryKey: queryKey,
+        mutationKey: mutationKey,
+        mutationFn: mutationFn,
+        where: where,
+        onSuccess: onSuccess,
+        onError: onError,
+        container: container ?? this.container,
+      ),
+    );
+  }
+
+  /// Create an auto-tracked, container-bound optimistic single-value create mutation.
+  ZenMutation<TData, TData> putMutation<TData>({
+    required Object queryKey,
+    String? mutationKey,
+    required Future<TData> Function(TData value) mutationFn,
+    void Function(TData data, TData value, Object? context)? onSuccess,
+    void Function(Object error, TData value)? onError,
+    ZenContainer? container,
+  }) {
+    if (isDisposed) {
+      throw StateError('Cannot create mutation on disposed controller');
+    }
+    return trackController(
+      ZenMutation.put<TData>(
+        queryKey: queryKey,
+        mutationKey: mutationKey,
+        mutationFn: mutationFn,
+        onSuccess: onSuccess,
+        onError: onError,
+        container: container ?? this.container,
+      ),
+    );
+  }
+
+  /// Create an auto-tracked, container-bound optimistic single-value update mutation.
+  ZenMutation<TData, TData> setMutation<TData>({
+    required Object queryKey,
+    String? mutationKey,
+    required Future<TData> Function(TData value) mutationFn,
+    void Function(TData data, TData value, Object? context)? onSuccess,
+    void Function(Object error, TData value)? onError,
+    ZenContainer? container,
+  }) {
+    if (isDisposed) {
+      throw StateError('Cannot create mutation on disposed controller');
+    }
+    return trackController(
+      ZenMutation.set<TData>(
+        queryKey: queryKey,
+        mutationKey: mutationKey,
+        mutationFn: mutationFn,
+        onSuccess: onSuccess,
+        onError: onError,
+        container: container ?? this.container,
+      ),
+    );
+  }
+
+  /// Create an auto-tracked, container-bound optimistic single-value remove mutation.
+  ZenMutation<void, void> removeMutation({
+    required Object queryKey,
+    String? mutationKey,
+    required Future<void> Function() mutationFn,
+    void Function(Object? context)? onSuccess,
+    void Function(Object error)? onError,
+    ZenContainer? container,
+  }) {
+    if (isDisposed) {
+      throw StateError('Cannot create mutation on disposed controller');
+    }
+    return trackController(
+      ZenMutation.remove(
+        queryKey: queryKey,
+        mutationKey: mutationKey,
+        mutationFn: mutationFn,
+        onSuccess: onSuccess,
+        onError: onError,
+        container: container ?? this.container,
       ),
     );
   }

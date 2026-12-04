@@ -143,5 +143,79 @@ void main() {
       secondary.dispose();
       scope.dispose();
     });
+
+    testWidgets(
+        'v3.0.0 ZenContainer, ZenRootScope, ZenOverride, ZenContainerObserver, ZenListener & ZenSelector',
+        (tester) async {
+      final observedEvents = <String>[];
+      final observer = _DocObserver(observedEvents);
+      final profile = const _DocUser('Ada', 30).obs();
+      final alerts = <String>[];
+
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenRootScope(
+            modules: [_DocFeatureModule()],
+            overrides: [
+              ZenOverride.value<_DocAuthService>(
+                  _DocAuthService()..currentUser.value = 'OverrideAda'),
+            ],
+            observers: [observer],
+            registerDevTools: false,
+            child: Builder(
+              builder: (context) {
+                final auth = context.zenScopeRequired.find<_DocAuthService>();
+                return ZenListener<_DocUser>(
+                  listen: profile,
+                  listenWhen: (prev, curr) => prev.name != curr.name,
+                  listener: (_, user) => alerts.add(user.name),
+                  child: Column(
+                    children: [
+                      Text('auth:${auth.currentUser.value}'),
+                      ZenSelector<_DocUser, String>(
+                        rx: profile,
+                        selector: (u) => u.name,
+                        builder: (_, name) => Text('selected:$name'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.text('auth:OverrideAda'), findsOneWidget);
+      expect(find.text('selected:Ada'), findsOneWidget);
+      expect(observedEvents, isNotEmpty);
+
+      profile.value = const _DocUser('Grace', 31);
+      await tester.pump();
+      expect(find.text('selected:Grace'), findsOneWidget);
+      expect(alerts, ['Grace']);
+
+      // Standalone pure-Dart ZenContainer
+      final container = ZenContainer(name: 'UnitTest');
+      container.put<String>('isolated', tag: 'k');
+      expect(container.find<String>(tag: 'k'), 'isolated');
+      container.dispose();
+      profile.dispose();
+    });
   });
+}
+
+class _DocUser {
+  final String name;
+  final int age;
+  const _DocUser(this.name, this.age);
+}
+
+class _DocObserver extends ZenContainerObserver {
+  final List<String> log;
+  _DocObserver(this.log);
+
+  @override
+  void onScopeCreated(ZenScope scope) => log.add(scope.name ?? '');
 }

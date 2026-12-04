@@ -517,7 +517,7 @@ void main() {
       // Simulate Controller 1 accessing the shared query
       final controller1Query = scope.find<ZenQuery<String>>(tag: 'user-query');
       expect(controller1Query, same(sharedQuery));
-      expect(controller1Query?.data.value, 'Shared User');
+      expect(controller1Query.data.value, 'Shared User');
 
       // Simulate Controller 2 accessing the same query
       final controller2Query = scope.find<ZenQuery<String>>(tag: 'user-query');
@@ -525,7 +525,7 @@ void main() {
       expect(controller2Query, same(controller1Query));
 
       // All controllers share the same query instance
-      expect(controller2Query?.data.value, 'Shared User');
+      expect(controller2Query.data.value, 'Shared User');
 
       // Dispose scope - shared query should be disposed
       scope.dispose();

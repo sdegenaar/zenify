@@ -347,5 +347,205 @@ void main() {
 
       failingQuery.dispose();
     });
+
+    test(
+        'aggregates all 15 endpoints across custom ZenContainers (v2.0.0 schema)',
+        () async {
+      // Ensure untouched global is skipped when custom containers exist
+      Zen.reset();
+      final c1 = ZenContainer(name: 'AppA', rootScopeName: 'AppARoot');
+      final c2 = ZenContainer(name: 'AppB', rootScopeName: 'AppBRoot');
+      c1.queryCache.configureForTesting(useRealTimers: false);
+      c2.queryCache.configureForTesting(useRealTimers: false);
+
+      c1.put(_TestService());
+      c1.put(_TestController());
+      c2.put(_TestService());
+      final c2Standalone = ZenScope(name: 'C2Standalone', container: c2);
+      c2Standalone.put(_TestController());
+
+      var q1Fetches = 0;
+      var q2Fetches = 0;
+      final q1 = ZenQuery<String>(
+        queryKey: 'alpha:item',
+        container: c1,
+        tags: ['multi'],
+        fetcher: (_) async => 'a${++q1Fetches}',
+        config: const ZenQueryConfig(
+          staleTime: Duration(hours: 1),
+          refetchOnMount: RefetchBehavior.never,
+        ),
+      );
+      final q2 = ZenQuery<String>(
+        queryKey: 'beta:item',
+        container: c2,
+        tags: ['multi'],
+        fetcher: (_) async => 'b${++q2Fetches}',
+        config: const ZenQueryConfig(
+          staleTime: Duration(hours: 1),
+          refetchOnMount: RefetchBehavior.never,
+        ),
+      );
+      await q1.fetch();
+      await q2.fetch();
+
+      // 1. getScopes
+      final scopesRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getScopes',
+        const {},
+      );
+      final scopes =
+          (jsonDecode(scopesRes.result!) as Map)['scopes'] as List<dynamic>;
+      final scopeNames =
+          scopes.map((s) => (s as Map<String, dynamic>)['name']).toList();
+      expect(scopeNames, containsAll(['AppARoot', 'AppBRoot', 'C2Standalone']));
+      expect(scopeNames, isNot(contains('RootScope')));
+
+      // 2. getQueries
+      final queriesRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getQueries',
+        const {},
+      );
+      final queries =
+          ((jsonDecode(queriesRes.result!) as Map)['queries'] as List<dynamic>)
+              .cast<Map<String, dynamic>>();
+      expect(
+        queries.map((q) => q['queryKey']),
+        containsAll(['alpha:item', 'beta:item']),
+      );
+
+      // 3. getQueryStats
+      final qStatsRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getQueryStats',
+        const {},
+      );
+      final qStats = (jsonDecode(qStatsRes.result!) as Map)['stats']
+          as Map<String, dynamic>;
+      expect(qStats['total_queries'], 2);
+
+      // 4. refetchQuery & 5. invalidateQuery targeting queries across containers
+      await ZenServiceExtensions.handleExtension(
+        'ext.zenify.refetchQuery',
+        {'queryKey': 'beta:item'},
+      );
+      expect(q2Fetches, 2);
+
+      await ZenServiceExtensions.handleExtension(
+        'ext.zenify.invalidateQuery',
+        {'queryKey': 'alpha:item'},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(q1Fetches, 2);
+
+      // 6. cancelQuery & 7. resetQuery & 8. removeQuery
+      final pending = Completer<String>();
+      final qInflight = ZenQuery<String>(
+        queryKey: 'gamma:cancel',
+        container: c2,
+        fetcher: (_) => pending.future,
+        config: const ZenQueryConfig(refetchOnMount: RefetchBehavior.never),
+      );
+      final fut = qInflight.fetch();
+      await ZenServiceExtensions.handleExtension(
+        'ext.zenify.cancelQuery',
+        {'queryKey': 'gamma:cancel'},
+      );
+      pending.complete('late');
+      await expectLater(fut, throwsA(isA<ZenCancellationException>()));
+
+      await ZenServiceExtensions.handleExtension(
+        'ext.zenify.resetQuery',
+        {'queryKey': 'alpha:item'},
+      );
+      expect(q1.status.value, ZenQueryStatus.idle);
+
+      // 9. batchFilterAction
+      await ZenServiceExtensions.handleExtension(
+        'ext.zenify.batchFilterAction',
+        {'action': 'invalidate', 'tag': 'multi'},
+      );
+
+      await ZenServiceExtensions.handleExtension(
+        'ext.zenify.removeQuery',
+        {'queryKey': 'beta:item'},
+      );
+      expect(c2.queryCache.getQuery('beta:item'), isNull);
+
+      // 10-12. getMutations, getMutationQueue, replayMutationQueue
+      var c1Replayed = false;
+      var c2Replayed = false;
+      c1.mutationQueue.registerHandlers({'m1': (_) async => c1Replayed = true});
+      c2.mutationQueue.registerHandlers({'m2': (_) async => c2Replayed = true});
+      c1.mutationQueue.add(ZenMutationJob(
+        id: 'c1-j1',
+        mutationKey: 'm1',
+        action: ZenMutationAction.create,
+        payload: {'a': 1},
+        createdAt: DateTime.now(),
+      ));
+      c2.mutationQueue.add(ZenMutationJob(
+        id: 'c2-j1',
+        mutationKey: 'm2',
+        action: ZenMutationAction.update,
+        payload: {'b': 2},
+        createdAt: DateTime.now(),
+      ));
+
+      final mutRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getMutations',
+        const {},
+      );
+      final mutData = (jsonDecode(mutRes.result!) as Map)['mutations']
+          as Map<String, dynamic>;
+      expect(mutData['queuedMutations'], 2);
+
+      final qRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getMutationQueue',
+        const {},
+      );
+      final queueItems =
+          (jsonDecode(qRes.result!) as Map)['queue'] as List<dynamic>;
+      expect(queueItems.length, 2);
+
+      await ZenServiceExtensions.handleExtension(
+        'ext.zenify.replayMutationQueue',
+        const {},
+      );
+      expect(c1Replayed, true);
+      expect(c2Replayed, true);
+
+      // 13. getStats & 14. getMetrics
+      final statsRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getStats',
+        const {},
+      );
+      final sysStats = (jsonDecode(statsRes.result!) as Map)['stats']
+          as Map<String, dynamic>;
+      expect(sysStats['totalScopes'], 3);
+
+      final metricsRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getMetrics',
+        const {},
+      );
+      final metrics = (jsonDecode(metricsRes.result!) as Map)['metrics']
+          as Map<String, dynamic>;
+      expect(metrics['totalServices'], 2);
+      expect(metrics['totalControllers'], 2);
+
+      // 15. clearQueries
+      await ZenServiceExtensions.handleExtension(
+        'ext.zenify.clearQueries',
+        const {},
+      );
+      expect(c1.queryCache.queries, isEmpty);
+      expect(c2.queryCache.queries, isEmpty);
+
+      q1.dispose();
+      q2.dispose();
+      qInflight.dispose();
+      c2Standalone.dispose();
+      c1.dispose();
+      c2.dispose();
+    });
   });
 }

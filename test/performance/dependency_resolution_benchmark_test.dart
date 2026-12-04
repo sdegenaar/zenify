@@ -438,8 +438,8 @@ void main() {
           final dep1 = scope1.find<SimpleDependency>();
           final dep2 = scope2.find<SimpleDependency>();
 
-          expect(dep1?.id, 1);
-          expect(dep2?.id, 2);
+          expect(dep1.id, 1);
+          expect(dep2.id, 2);
         } finally {
           scope1.dispose();
           scope2.dispose();
@@ -520,7 +520,7 @@ void main() {
             for (int j = 0; j < 10; j++) {
               final dep =
                   scopes[i].find<SimpleDependency>(tag: 'stress_${i}_$j');
-              expect(dep?.id, i * 10 + j);
+              expect(dep.id, i * 10 + j);
             }
           }
         } finally {

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import '../../core/core.dart';
 import '../../di/zen_di.dart';
 import '../scope/zen_provider.dart';
+import '../scope/zen_root_scope.dart';
 import 'zen_loading_indicator.dart';
 
 /// Route-scoped dependency injection widget
@@ -157,7 +158,10 @@ class _ZenRouteState extends State<ZenRoute> {
 
       // Step 2: Auto-discover parent scope from widget tree.
       final parentFromTree = context.zenScope;
-      final parentScope = widget.parentScope ?? parentFromTree ?? Zen.rootScope;
+      final parentScope = widget.parentScope ??
+          parentFromTree ??
+          ZenRootScope.maybeOf(context)?.rootScope ??
+          Zen.rootScope;
 
       if (widget.parentScope != null) {
         ZenLogger.logDebug(

@@ -1,6 +1,6 @@
 // lib/debug/zen_debug.dart
+import '../core/zen_container.dart';
 import '../core/zen_scope.dart';
-import '../di/zen_di.dart';
 import 'debug.dart';
 
 /// Debugging and introspection utilities
@@ -9,57 +9,43 @@ import 'debug.dart';
 class ZenDebug {
   ZenDebug._(); // coverage:ignore-line
 
-  /// Get all active scopes across the application
-  ///
-  /// Collects all scopes reachable from [Zen.rootScope] as well as standalone
-  /// active scopes (such as scopes created by `ZenProvider`).
-  static List<ZenScope> get allScopes {
-    final scopes = <ZenScope>[];
-    _collectScopesRecursively(Zen.rootScope, scopes);
-    for (final scope in ZenScope.activeScopes) {
-      if (!scope.isDisposed) {
-        _collectScopesRecursively(scope, scopes);
-      }
-    }
-    return scopes;
-  }
+  /// Get all active scopes on [ZenContainer.global].
+  static List<ZenScope> get allScopes => ZenContainer.global.allScopes;
 
-  /// Helper to recursively collect all scopes
-  static void _collectScopesRecursively(
-      ZenScope scope, List<ZenScope> collection) {
-    if (!collection.contains(scope)) {
-      collection.add(scope);
-      for (final child in scope.childScopes) {
-        _collectScopesRecursively(child, collection);
-      }
-    }
-  }
+  /// Get all active scopes belonging to a specific [container].
+  static List<ZenScope> allScopesFor(ZenContainer container) =>
+      container.allScopes;
 
-  /// Get comprehensive hierarchy information
-  static Map<String, dynamic> getHierarchyInfo() =>
-      ZenHierarchyDebug.getCompleteHierarchyInfo();
+  /// Get comprehensive hierarchy information (defaults to [ZenContainer.global]).
+  static Map<String, dynamic> getHierarchyInfo({ZenContainer? container}) =>
+      ZenHierarchyDebug.getCompleteHierarchyInfo(container: container);
 
-  /// Get detailed system statistics
-  static Map<String, dynamic> getSystemStats() =>
-      ZenSystemStats.getSystemStats();
+  /// Get detailed system statistics (defaults to [ZenContainer.global]).
+  static Map<String, dynamic> getSystemStats({ZenContainer? container}) =>
+      ZenSystemStats.getSystemStats(container: container);
 
-  /// Find all instances of a specific type across all scopes
-  static List<T> findAllInstancesOfType<T>() =>
-      ZenSystemStats.findAllInstancesOfType<T>();
+  /// Find all instances of a specific type across all scopes in [container].
+  static List<T> findAllInstancesOfType<T>({ZenContainer? container}) =>
+      ZenSystemStats.findAllInstancesOfType<T>(container: container);
 
-  /// Find which scope contains a specific instance
-  static ZenScope? findScopeContaining(dynamic instance) =>
-      ZenSystemStats.findScopeContaining(instance);
+  /// Find which scope contains a specific instance in [container].
+  static ZenScope? findScopeContaining(
+    dynamic instance, {
+    ZenContainer? container,
+  }) =>
+      ZenSystemStats.findScopeContaining(instance, container: container);
 
-  /// Dump scope hierarchy for debugging
-  static String dumpScopes() => ZenHierarchyDebug.dumpCompleteHierarchy();
+  /// Dump scope hierarchy for debugging (defaults to [ZenContainer.global]).
+  static String dumpScopes({ZenContainer? container}) =>
+      ZenHierarchyDebug.dumpCompleteHierarchy(container: container);
 
-  /// Dump module registry
-  static String dumpModules() {
+  /// Dump module registry (defaults to [ZenContainer.global]).
+  static String dumpModules({ZenContainer? container}) {
+    final target = container ?? ZenContainer.global;
     final buffer = StringBuffer();
     buffer.writeln('=== MODULE REGISTRY ===');
 
-    final modules = Zen.getAllModules();
+    final modules = target.getAllModules();
     buffer.writeln('Total: ${modules.length}');
     buffer.writeln();
 
@@ -76,6 +62,7 @@ class ZenDebug {
     return buffer.toString();
   }
 
-  /// Generate comprehensive system report
-  static String generateSystemReport() => ZenSystemStats.generateSystemReport();
+  /// Generate comprehensive system report (defaults to [ZenContainer.global]).
+  static String generateSystemReport({ZenContainer? container}) =>
+      ZenSystemStats.generateSystemReport(container: container);
 }

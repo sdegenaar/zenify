@@ -1,9 +1,8 @@
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
 /// Tests targeting uncovered lines in reactive/computed/rx_computed.dart:
-/// - tryGetValue (success and failure)
+/// - lastError / hasError
 /// - valueOr
 /// - set value throws UnsupportedError
 /// - dispose idempotency
@@ -60,31 +59,29 @@ void main() {
   });
 
   // ══════════════════════════════════════════════════════════
-  // tryGetValue
+  // lastError / hasError
   // ══════════════════════════════════════════════════════════
-  group('RxComputed.tryGetValue', () {
-    test('returns success when no error', () {
+  group('RxComputed error handling', () {
+    test('hasError is false when computation succeeds', () {
       final n = 1.obs();
       final c = computed(() => n.value);
-      final result = c.tryGetValue();
-      expect(result.isSuccess, true);
-      expect(result.value, 1);
+      expect(c.hasError, false);
+      expect(c.lastError, isNull);
+      expect(c.value, 1);
       n.dispose();
       c.dispose();
     });
 
-    test('returns failure when computation throws', () {
+    test('captures lastError when computation throws', () {
       final flag = false.obs();
-      // Build a computed that will fail after first change
       final c = computed<int>(() {
         if (flag.value) throw Exception('boom');
         return 0;
       });
 
-      flag.value = true; // triggers error in _onDependencyChanged
+      flag.value = true;
       expect(c.hasError, true);
-      final result = c.tryGetValue();
-      expect(result.isSuccess, false);
+      expect(c.lastError, isA<RxException>());
 
       flag.dispose();
       c.dispose();

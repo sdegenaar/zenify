@@ -17,17 +17,23 @@ void main() {
   tearDown(Zen.reset);
 
   // ══════════════════════════════════════════════════════════
-  // L281 — find() on disposed scope
+  // findOrNull() / find() on disposed scope
   // ══════════════════════════════════════════════════════════
   group('ZenScope.find on disposed scope', () {
-    test('find on disposed scope returns null', () {
+    test('findOrNull returns null and find throws on disposed scope', () {
       final scope = Zen.createScope(name: 'FindDisposed');
       scope.put<_ScopeCtrl>(_ScopeCtrl());
       scope.dispose();
 
-      // find() should return null quietly on disposed scope
-      final result = scope.find<_ScopeCtrl>();
+      // findOrNull() should return null quietly on disposed scope
+      final result = scope.findOrNull<_ScopeCtrl>();
       expect(result, isNull);
+
+      // find() throws ZenDependencyNotFoundException on disposed scope
+      expect(
+        () => scope.find<_ScopeCtrl>(),
+        throwsA(isA<ZenDependencyNotFoundException>()),
+      );
     });
   });
 
@@ -181,8 +187,7 @@ void main() {
 
       // Trigger factory instantiation
       final result = scope.find<_TrackingCtrl>();
-      expect(result, isNotNull);
-      expect(result!.isInitialized, true);
+      expect(result.isInitialized, true);
       // onInit/onReady should have been called via _initializeController
       expect(onReadyCalled, true);
       scope.dispose();
@@ -194,8 +199,7 @@ void main() {
       scope.putLazy<_ScopeService>(() => svc, isPermanent: false);
 
       final result = scope.find<_ScopeService>();
-      expect(result, isNotNull);
-      expect(result!.isInitialized, true);
+      expect(result.isInitialized, true);
       scope.dispose();
     });
   });

@@ -94,8 +94,8 @@ void main() {
       expect(counterB.value, 0);
 
       // Verify they remain isolated when accessed through scope
-      expect(scopeA.find<CounterService>()?.value, 1);
-      expect(scopeB.find<CounterService>()?.value, 0);
+      expect(scopeA.find<CounterService>().value, 1);
+      expect(scopeB.find<CounterService>().value, 0);
 
       // Clean up
       scopeA.dispose();
@@ -116,15 +116,15 @@ void main() {
       childScopeB.put<CounterService>(CounterService());
 
       // Verify both child scopes can access the parent config
-      expect(childScopeA.find<ConfigService>()?.environment, 'production');
-      expect(childScopeB.find<ConfigService>()?.environment, 'production');
+      expect(childScopeA.find<ConfigService>().environment, 'production');
+      expect(childScopeB.find<ConfigService>().environment, 'production');
 
       // Modify the counter in one child scope
-      childScopeA.find<CounterService>()?.increment();
+      childScopeA.find<CounterService>().increment();
 
       // Verify changes are isolated to that scope
-      expect(childScopeA.find<CounterService>()?.value, 1);
-      expect(childScopeB.find<CounterService>()?.value, 0);
+      expect(childScopeA.find<CounterService>().value, 1);
+      expect(childScopeB.find<CounterService>().value, 0);
 
       // Clean up
       childScopeA.dispose();
@@ -143,19 +143,19 @@ void main() {
           Zen.createScope(parent: parentScope, name: 'ChildScope');
 
       // Child scope has access to parent's config
-      expect(childScope.find<ConfigService>()?.environment, 'production');
+      expect(childScope.find<ConfigService>().environment, 'production');
 
       // Register a different config in child scope
       childScope.put<ConfigService>(
           ConfigService(environment: 'development', isDarkMode: true));
 
       // Child should now use its own config
-      expect(childScope.find<ConfigService>()?.environment, 'development');
-      expect(childScope.find<ConfigService>()?.isDarkMode, true);
+      expect(childScope.find<ConfigService>().environment, 'development');
+      expect(childScope.find<ConfigService>().isDarkMode, true);
 
       // Parent should still have its original config
-      expect(parentScope.find<ConfigService>()?.environment, 'production');
-      expect(parentScope.find<ConfigService>()?.isDarkMode, false);
+      expect(parentScope.find<ConfigService>().environment, 'production');
+      expect(parentScope.find<ConfigService>().isDarkMode, false);
 
       // Clean up
       childScope.dispose();
@@ -199,7 +199,7 @@ void main() {
       final newParentScope = Zen.createScope(name: 'ParentScope');
 
       // Parent dependency should be gone
-      expect(newParentScope.find<ConfigService>(), isNull);
+      expect(newParentScope.findOrNull<ConfigService>(), isNull);
 
       // Clean up
       newChildScope.dispose();
@@ -234,9 +234,9 @@ void main() {
           Zen.createScope(parent: newMiddleScope, name: 'LeafScope');
 
       // All dependencies should be gone
-      expect(newLeafScope.find<String>(tag: 'level'), isNull);
-      expect(newMiddleScope.find<String>(tag: 'level'), isNull);
-      expect(newRootScope.find<String>(tag: 'level'), isNull);
+      expect(newLeafScope.findOrNull<String>(tag: 'level'), isNull);
+      expect(newMiddleScope.findOrNull<String>(tag: 'level'), isNull);
+      expect(newRootScope.findOrNull<String>(tag: 'level'), isNull);
 
       // Clean up
       newLeafScope.dispose();
@@ -266,9 +266,9 @@ void main() {
       );
 
       // Find by tag
-      expect(scope.find<ConfigService>(tag: 'prod')?.environment, 'production');
-      expect(scope.find<ConfigService>(tag: 'staging')?.environment, 'staging');
-      expect(scope.find<ConfigService>(tag: 'dev')?.environment, 'development');
+      expect(scope.find<ConfigService>(tag: 'prod').environment, 'production');
+      expect(scope.find<ConfigService>(tag: 'staging').environment, 'staging');
+      expect(scope.find<ConfigService>(tag: 'dev').environment, 'development');
 
       // Default type lookup should fail when multiple tagged instances exist
       expect(scope.findInThisScope<ConfigService>(), isNull);
@@ -277,7 +277,7 @@ void main() {
       scope.put<ConfigService>(ConfigService(environment: 'default'));
 
       // Now default type lookup should work
-      expect(scope.find<ConfigService>()?.environment, 'default');
+      expect(scope.find<ConfigService>().environment, 'default');
 
       // Clean up
       scope.dispose();
@@ -298,14 +298,14 @@ void main() {
 
       // Create controllers in each scope
       final controller1 = ScopedController(
-        counterService: scope1.find<CounterService>()!,
-        configService: scope1.find<ConfigService>()!,
+        counterService: scope1.find<CounterService>(),
+        configService: scope1.find<ConfigService>(),
         scopeName: 'Scope1',
       );
 
       final controller2 = ScopedController(
-        counterService: scope2.find<CounterService>()!,
-        configService: scope2.find<ConfigService>()!,
+        counterService: scope2.find<CounterService>(),
+        configService: scope2.find<ConfigService>(),
         scopeName: 'Scope2',
       );
 
@@ -348,10 +348,10 @@ void main() {
       grandchild.put<ResourceService>(ResourceService(scopeName: 'Grandchild'));
 
       // Add different resources to each service
-      rootScope.find<ResourceService>()?.addResource('level', 'root');
-      childA.find<ResourceService>()?.addResource('level', 'childA');
-      childB.find<ResourceService>()?.addResource('level', 'childB');
-      grandchild.find<ResourceService>()?.addResource('level', 'grandchild');
+      rootScope.find<ResourceService>().addResource('level', 'root');
+      childA.find<ResourceService>().addResource('level', 'childA');
+      childB.find<ResourceService>().addResource('level', 'childB');
+      grandchild.find<ResourceService>().addResource('level', 'grandchild');
 
       // Find all resource services using the actual API
       final rootServices = rootScope.findAllOfType<ResourceService>();
@@ -417,14 +417,14 @@ void main() {
 
       // Create controllers using the services
       final devController = ScopedController(
-        counterService: devScope.find<CounterService>()!,
-        configService: devScope.find<ConfigService>()!,
+        counterService: devScope.find<CounterService>(),
+        configService: devScope.find<ConfigService>(),
         scopeName: 'DevScope',
       );
 
       final prodController = ScopedController(
-        counterService: prodScope.find<CounterService>()!,
-        configService: prodScope.find<ConfigService>()!,
+        counterService: prodScope.find<CounterService>(),
+        configService: prodScope.find<ConfigService>(),
         scopeName: 'ProdScope',
       );
 
@@ -473,33 +473,33 @@ void main() {
       expect(userScopes.length, 3);
 
       // User 1: Light mode
-      expect(userScopes['user1']?.find<ConfigService>()?.isDarkMode, false);
+      expect(userScopes['user1']?.find<ConfigService>().isDarkMode, false);
 
       // User 2: Dark mode
-      expect(userScopes['user2']?.find<ConfigService>()?.isDarkMode, true);
+      expect(userScopes['user2']?.find<ConfigService>().isDarkMode, true);
 
       // User 3: Light mode
-      expect(userScopes['user3']?.find<ConfigService>()?.isDarkMode, false);
+      expect(userScopes['user3']?.find<ConfigService>().isDarkMode, false);
 
       // Increment user 1's counter
-      userScopes['user1']?.find<CounterService>()?.increment();
-      userScopes['user1']?.find<CounterService>()?.increment();
+      userScopes['user1']?.find<CounterService>().increment();
+      userScopes['user1']?.find<CounterService>().increment();
 
       // Increment user 3's counter once
-      userScopes['user3']?.find<CounterService>()?.increment();
+      userScopes['user3']?.find<CounterService>().increment();
 
       // Verify counters remain isolated
-      expect(userScopes['user1']?.find<CounterService>()?.value, 2);
-      expect(userScopes['user2']?.find<CounterService>()?.value, 0);
-      expect(userScopes['user3']?.find<CounterService>()?.value, 1);
+      expect(userScopes['user1']?.find<CounterService>().value, 2);
+      expect(userScopes['user2']?.find<CounterService>().value, 0);
+      expect(userScopes['user3']?.find<CounterService>().value, 1);
 
       // Simulate user 2 logging out - dispose their scope
       userScopes['user2']?.dispose();
       userScopes.remove('user2');
 
       // Verify remaining users still have their data
-      expect(userScopes['user1']?.find<CounterService>()?.value, 2);
-      expect(userScopes['user3']?.find<CounterService>()?.value, 1);
+      expect(userScopes['user1']?.find<CounterService>().value, 2);
+      expect(userScopes['user3']?.find<CounterService>().value, 1);
 
       // Create a new scope for user 2 logging back in
       final user2Scope = Zen.createScope(name: 'UserScope-user2');
@@ -511,7 +511,7 @@ void main() {
       user2Scope.put<CounterService>(CounterService());
 
       // Verify user 2 has a fresh counter
-      expect(userScopes['user2']?.find<CounterService>()?.value, 0);
+      expect(userScopes['user2']?.find<CounterService>().value, 0);
 
       // Create a separate scope for global resources
       final globalScope = Zen.createScope(name: 'GlobalScope');
@@ -523,7 +523,7 @@ void main() {
       }
 
       // And verify the global scope has the expected service
-      expect(globalScope.find<ResourceService>()?.scopeName, 'Global');
+      expect(globalScope.find<ResourceService>().scopeName, 'Global');
 
       // Clean up all scopes
       for (final scope in userScopes.values) {
@@ -555,13 +555,13 @@ void main() {
       sharedScope.put<ResourceService>(ResourceService(scopeName: 'Shared'));
 
       // Test access patterns
-      expect(featureAScope.find<ConfigService>()?.environment,
+      expect(featureAScope.find<ConfigService>().environment,
           'app-level'); // Inherited
-      expect(featureBScope.find<ConfigService>()?.environment,
+      expect(featureBScope.find<ConfigService>().environment,
           'app-level'); // Inherited
-      expect(integrationScope.find<ConfigService>()?.environment,
+      expect(integrationScope.find<ConfigService>().environment,
           'app-level'); // Inherited
-      expect(integrationScope.find<ResourceService>()?.scopeName,
+      expect(integrationScope.find<ResourceService>().scopeName,
           'Shared'); // From parent
 
       // Test scope isolation
@@ -571,8 +571,8 @@ void main() {
           isNull);
 
       // Test cross-scope access doesn't work
-      expect(featureAScope.find<CounterService>(tag: 'featureB'), isNull);
-      expect(featureBScope.find<CounterService>(tag: 'featureA'), isNull);
+      expect(featureAScope.findOrNull<CounterService>(tag: 'featureB'), isNull);
+      expect(featureBScope.findOrNull<CounterService>(tag: 'featureA'), isNull);
 
       // But each can access their own
       expect(featureAScope.find<CounterService>(tag: 'featureA'), isNotNull);
@@ -602,22 +602,21 @@ void main() {
       // Child doesn't have dev config, should inherit from parent
 
       // Test tag resolution with shadowing
-      expect(childScope.find<ConfigService>(tag: 'prod')?.environment,
+      expect(childScope.find<ConfigService>(tag: 'prod').environment,
           'child-prod'); // Shadowed
-      expect(childScope.find<ConfigService>(tag: 'dev')?.environment,
+      expect(childScope.find<ConfigService>(tag: 'dev').environment,
           'root-dev'); // Inherited
 
       // Test that parent still has original values
       expect(
-          rootScope.find<ConfigService>(tag: 'prod')?.environment, 'root-prod');
-      expect(
-          rootScope.find<ConfigService>(tag: 'dev')?.environment, 'root-dev');
+          rootScope.find<ConfigService>(tag: 'prod').environment, 'root-prod');
+      expect(rootScope.find<ConfigService>(tag: 'dev').environment, 'root-dev');
 
       // Register a controller that uses both configs
       final controller = ScopedController(
         counterService: CounterService(), // Local instance
         configService:
-            childScope.find<ConfigService>(tag: 'prod')!, // Shadowed config
+            childScope.find<ConfigService>(tag: 'prod'), // Shadowed config
         scopeName: 'Child',
       );
 

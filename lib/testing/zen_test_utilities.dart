@@ -1,9 +1,10 @@
 // lib/testing/zen_test_utilities.dart
 import 'package:flutter/foundation.dart';
 import '../controllers/zen_controller.dart';
+import '../core/zen_container.dart';
+import '../core/zen_override.dart';
 import '../core/zen_scope.dart';
 import '../core/zen_logger.dart';
-import '../di/zen_di.dart';
 import '../reactive/core/rx_value.dart';
 
 /// Test utility for tracking changes to Rx values
@@ -34,41 +35,48 @@ class RxTester<T> {
   }
 }
 
-/// Test container for integration and widget testing
+/// Isolated test container for unit, integration, and widget testing.
+///
+/// Backed by a dedicated [ZenContainer] (with real cache timers disabled), so
+/// dependencies, query cache, mutation queue, and active counters are fully
+/// isolated from [ZenContainer.global].
 class ZenTestContainer {
-  final ZenScope _scope;
+  final ZenContainer _container;
 
-  ZenTestContainer({String? name})
-      : _scope = Zen.createScope(name: name ?? 'TestScope') {
+  ZenTestContainer({
+    String? name,
+    List<ZenOverride> overrides = const [],
+  }) : _container = ZenContainer(
+          name: name ?? 'TestContainer',
+          rootScopeName: name ?? 'TestScope',
+          overrides: overrides,
+        ) {
+    _container.queryCache.configureForTesting(useRealTimers: false);
     ZenLogger.logDebug(
-        'ZenTestContainer created with scope: ${_scope.name} (${_scope.id})');
+        'ZenTestContainer created with scope: ${scope.name} (${scope.id})');
   }
 
-  /// Register an existing instance
-  ///
-  /// Use this for eager registration of dependencies.
+  /// The underlying isolated [ZenContainer].
+  ZenContainer get container => _container;
+
+  /// Register an existing instance.
   T put<T>(T instance, {String? tag, bool isPermanent = false}) {
     ZenLogger.logDebug('Putting $T instance in test container');
-
-    return _scope.put<T>(
+    return scope.put<T>(
       instance,
       tag: tag,
       isPermanent: isPermanent,
     );
   }
 
-  /// Register a lazy factory
-  ///
-  /// Creates singleton on first access (default behavior).
-  /// Set [isPermanent] to true to survive scope cleanup.
-  /// Set [alwaysNew] to true to create fresh instance on each find().
+  /// Register a lazy factory.
   void putLazy<T>(
     T Function() factory, {
     String? tag,
     bool isPermanent = false,
     bool alwaysNew = false,
   }) {
-    _scope.putLazy<T>(
+    scope.putLazy<T>(
       factory,
       tag: tag,
       isPermanent: isPermanent,
@@ -82,81 +90,42 @@ class ZenTestContainer {
     ZenLogger.logDebug('Registered lazy $behavior for $T in test container');
   }
 
-  /// Find a dependency from the test container
-  T? find<T>({String? tag}) {
-    return _scope.find<T>(tag: tag);
-  }
+  /// Find a dependency in the test container (throws [ZenDependencyNotFoundException] if missing).
+  T find<T>({String? tag}) => scope.find<T>(tag: tag);
 
-  /// Find a dependency and throw if not found
-  T require<T>({String? tag}) {
-    final result = find<T>(tag: tag);
-    if (result == null) {
-      throw Exception(
-          'Dependency of type $T${tag != null ? ' with tag $tag' : ''} not found in test container');
-    }
-    return result;
-  }
+  /// Find a dependency in the test container, returning `null` if not found.
+  T? findOrNull<T>({String? tag}) => scope.findOrNull<T>(tag: tag);
 
-  /// Check if a dependency exists
-  bool exists<T>({String? tag}) {
-    return find<T>(tag: tag) != null;
-  }
+  /// Alias for [find] — throws [ZenDependencyNotFoundException] if not found.
+  T require<T>({String? tag}) => scope.find<T>(tag: tag);
 
-  /// Delete a dependency
-  bool delete<T>({String? tag, bool force = false}) {
-    return _scope.delete<T>(tag: tag, force: force);
-  }
+  /// Check if a dependency exists without instantiating lazy factories.
+  bool exists<T>({String? tag}) => scope.exists<T>(tag: tag);
 
-  /// Clear all dependencies
+  /// Delete a dependency.
+  bool delete<T>({String? tag, bool force = false}) =>
+      scope.delete<T>(tag: tag, force: force);
+
+  /// Clear all dependencies (including permanent ones).
   void clear() {
-    final dependencies = _scope.getAllDependencies();
-    for (final dependency in dependencies) {
-      try {
-        // Try to dispose if it's a controller
-        if (dependency is ZenController && !dependency.isDisposed) {
-          dependency.dispose();
-        }
-      } catch (e) {
-        // Continue clearing even if some fail
-        ZenLogger.logDebug(// coverage:ignore-line
-            'Failed to dispose dependency ${dependency.runtimeType}: $e'); // coverage:ignore-line
-      }
-    }
-
-    // Clear the scope's dependencies by getting their types and deleting
-    final allDeps = _scope.getAllDependencies();
-    for (final dep in allDeps) {
-      final tag = _scope.getTagForInstance(dep);
-      if (tag != null) {
-        _scope.deleteByTag(tag, force: true); // coverage:ignore-line
-      } else {
-        _scope.deleteByType(dep.runtimeType, force: true);
-      }
-    }
-
+    scope.clearAll(force: true);
     ZenLogger.logDebug('Cleared all dependencies from test container');
   }
 
-  /// Get all registered dependencies
-  List<dynamic> getAllDependencies() {
-    return _scope.getAllDependencies();
-  }
+  /// Get all registered dependencies.
+  List<dynamic> getAllDependencies() => scope.getAllDependencies();
 
-  /// Dispose all dependencies in the test container
+  /// Dispose this test container and its underlying [ZenContainer].
   void dispose() {
     ZenLogger.logDebug('Disposing ZenTestContainer');
-
-    // Dispose the scope
-    if (!_scope.isDisposed) {
-      _scope.dispose();
-    }
+    _container.dispose();
   }
 
-  /// Get the test scope
-  ZenScope get scope => _scope;
+  /// Get the test root [ZenScope].
+  ZenScope get scope => _container.rootScope;
 
-  /// Check if the container is disposed
-  bool get isDisposed => _scope.isDisposed;
+  /// Check if the container is disposed.
+  bool get isDisposed => _container.isDisposed;
 }
 
 /// Utility functions for testing
@@ -164,9 +133,10 @@ class ZenTestUtils {
   /// Create a test environment with optional setup
   static ZenTestContainer createTestEnvironment({
     String? name,
+    List<ZenOverride> overrides = const [],
     void Function(ZenTestContainer container)? setup,
   }) {
-    final container = ZenTestContainer(name: name);
+    final container = ZenTestContainer(name: name, overrides: overrides);
     setup?.call(container);
     return container;
   }
@@ -175,9 +145,14 @@ class ZenTestUtils {
   static Future<T> runInTestEnvironment<T>(
     Future<T> Function(ZenTestContainer container) test, {
     String? name,
+    List<ZenOverride> overrides = const [],
     void Function(ZenTestContainer container)? setup,
   }) async {
-    final container = createTestEnvironment(name: name, setup: setup);
+    final container = createTestEnvironment(
+      name: name,
+      overrides: overrides,
+      setup: setup,
+    );
 
     try {
       return await test(container);
@@ -188,7 +163,6 @@ class ZenTestUtils {
 
   /// Wait for all pending reactive updates
   static Future<void> pump() async {
-    // Allow any pending microtasks to complete
     await Future.delayed(Duration.zero);
   }
 
@@ -198,9 +172,6 @@ class ZenTestUtils {
   }
 
   /// Create a mock controller for testing
-  ///
-  /// This is a convenience method that creates and registers a controller.
-  /// Equivalent to: container.put(factory(), tag: tag)
   static T createMockController<T extends ZenController>(
     T Function() factory,
     ZenTestContainer container, {
@@ -221,7 +192,7 @@ class ZenTestUtils {
 
     try {
       await action();
-      await pump(); // Allow updates to propagate
+      await pump();
 
       return tester.expectChanges(expectedChanges);
     } finally {

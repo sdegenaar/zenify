@@ -1,5 +1,4 @@
 // test/reactive/rx_tracking_stack_test.dart
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,16 +106,13 @@ void main() {
       interval.dispose();
     });
 
-    test(
-        'RxMapExtensions.tryRemoveKey removes keys mapped to null and notifies',
-        () {
+    test('RxMapExtensions.remove removes keys mapped to null and notifies', () {
       final map = Rx<Map<String, int?>>({'a': null, 'b': 2});
       int notifications = 0;
       map.addListener(() => notifications++);
 
-      final res = map.tryRemoveKey('a');
-      expect(res.isSuccess, isTrue);
-      expect(res.value, isNull);
+      final res = map.remove('a');
+      expect(res, isNull);
       expect(map.containsKey('a'), isFalse);
       expect(notifications, 1);
 
