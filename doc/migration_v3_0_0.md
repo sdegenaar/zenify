@@ -10,6 +10,13 @@ Zenify `v3.0.0` introduces **instantiable container isolation** (`ZenContainer` 
 
 ### 1.1 `ZenScope.find<T>()` is now non-nullable `T`
 
+> **Watch out for silent runtime exceptions in apps that don't treat analyzer warnings as errors:** Code like `final x = scope.find<Opt>(); if (x != null)` or `scope.find<Opt>() ?? fallback` **still compiles** (Dart only emits `unnecessary_null_comparison` / `dead_null_aware_expression` *warnings*) and will throw `ZenDependencyNotFoundException` at runtime if `Opt` is missing.
+>
+> Scan your codebase in 2 seconds before upgrading:
+> ```bash
+> grep -rnE "\.find<[^>]+>\([^)]*\)\s*(\?\.|\?\?|==\s*null|!=\s*null)" lib/ test/
+> ```
+
 `scope.find<T>()` now matches `Zen.find<T>()`: it returns non-nullable `T` and throws `ZenDependencyNotFoundException` if missing. Use `scope.findOrNull<T>()` when a dependency is optional. (`scope.require<T>()` remains available as a non-deprecated alias.)
 
 ```dart
@@ -89,9 +96,9 @@ testWidgets('renders mocked feed', (tester) async {
 });
 ```
 
-- When `loading:` is omitted, `ZenRootScope` renders `child` immediately on **frame 1** (running `onInit` and module `register()` synchronously).
-- Pass `loading:` (and optional `onError: (err, retry) => ...`) if you want to gate the UI on async storage hydration / `module.onInit()`.
-- Pass an externally managed `ZenContainer` via `ZenRootScope(container: myContainer, child: ...)` when you want to inspect or control container lifecycle manually (borrowed containers are **not** disposed on unmount).
+- When `loading:` is omitted, `ZenRootScope` renders `child` immediately on **frame 1** (running `onInit` and module `register()` synchronously). Pass `loading:` (and optional `onError: (err, retry) => ...`) if frame-1 widgets depend on async `storage` hydration or `module.onInit()`.
+- Configuration parameters (`modules`, `overrides`, `observers`, `storage`, `networkStream`, `onInit`) are read once when the owned container initializes; pass a new `Key` to recreate the container with different configuration.
+- Use `ZenRootScope.value(container: myContainer, child: ...)` to bind an externally managed `ZenContainer` (borrowed containers are **not** disposed on unmount).
 
 ---
 

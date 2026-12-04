@@ -62,14 +62,31 @@ sealed class ZenOverride<T> {
   /// Internal key matching `(Type, tag)` lookup keys.
   String get overrideKey => tag != null ? '${T.toString()}:$tag' : T.toString();
 
+  bool _matchesSupertypeOf(Object? instance) =>
+      T != Object && T != dynamic && instance is T;
+
+  void _registerDirect(ZenScope scope);
+
+  T _resolvePut(ZenScope scope);
+
+  void _resolvePutLazy(ZenScope scope);
+}
+
+/// Internal override hooks used by `ZenContainer` and `ZenScope`.
+/// Hidden from public barrel exports (`zenify.dart` and `core.dart`).
+extension ZenOverrideInternal<T> on ZenOverride<T> {
   /// Register this override directly into [scope], bypassing override interception.
-  void registerDirect(ZenScope scope);
+  void registerDirect(ZenScope scope) => _registerDirect(scope);
 
   /// Resolve or install this override when `scope.put<T>(...)` is intercepted.
-  T resolvePut(ZenScope scope);
+  T resolvePut(ZenScope scope) => _resolvePut(scope);
 
   /// Install this override when `scope.putLazy<T>(...)` is intercepted.
-  void resolvePutLazy(ZenScope scope);
+  void resolvePutLazy(ZenScope scope) => _resolvePutLazy(scope);
+
+  /// Whether [instance] implements/extends this override's [targetType]
+  /// (excluding trivial `Object` / `dynamic` matches).
+  bool matchesSupertypeOf(Object? instance) => _matchesSupertypeOf(instance);
 }
 
 final class _ZenValueOverride<T> extends ZenOverride<T> {
@@ -82,7 +99,7 @@ final class _ZenValueOverride<T> extends ZenOverride<T> {
   }) : super._();
 
   @override
-  void registerDirect(ZenScope scope) {
+  void _registerDirect(ZenScope scope) {
     scope.putDirect<T>(
       value,
       tag: tag,
@@ -91,7 +108,7 @@ final class _ZenValueOverride<T> extends ZenOverride<T> {
   }
 
   @override
-  T resolvePut(ZenScope scope) {
+  T _resolvePut(ZenScope scope) {
     // If already reachable in this scope hierarchy (e.g. via rootScope),
     // skip registering the overridden instance in the child scope so
     // child scope disposal never disposes the shared override value.
@@ -107,7 +124,7 @@ final class _ZenValueOverride<T> extends ZenOverride<T> {
   }
 
   @override
-  void resolvePutLazy(ZenScope scope) {
+  void _resolvePutLazy(ZenScope scope) {
     if (scope.exists<T>(tag: tag)) {
       return;
     }
@@ -131,7 +148,7 @@ final class _ZenLazyOverride<T> extends ZenOverride<T> {
   }) : super._();
 
   @override
-  void registerDirect(ZenScope scope) {
+  void _registerDirect(ZenScope scope) {
     scope.putLazyDirect<T>(
       factory,
       tag: tag,
@@ -141,20 +158,20 @@ final class _ZenLazyOverride<T> extends ZenOverride<T> {
   }
 
   @override
-  T resolvePut(ZenScope scope) {
+  T _resolvePut(ZenScope scope) {
     final existing = scope.findOrNull<T>(tag: tag);
     if (existing != null) {
       return existing;
     }
-    registerDirect(scope);
+    _registerDirect(scope);
     return scope.find<T>(tag: tag);
   }
 
   @override
-  void resolvePutLazy(ZenScope scope) {
+  void _resolvePutLazy(ZenScope scope) {
     if (scope.exists<T>(tag: tag)) {
       return;
     }
-    registerDirect(scope);
+    _registerDirect(scope);
   }
 }

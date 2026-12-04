@@ -358,9 +358,7 @@ class ZenQuery<T> extends ZenController {
     try {
       return await _fetchWithRetry();
     } finally {
-      if (!container.isDisposed) {
-        container.activeFetches.value--;
-      }
+      container.decrementActiveFetches();
     }
   }
 

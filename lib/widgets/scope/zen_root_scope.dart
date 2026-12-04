@@ -40,10 +40,20 @@ import 'zen_provider.dart';
 /// ```
 ///
 /// ### Ownership
-/// - When [container] is omitted, [ZenRootScope] creates, initializes, and
-///   automatically disposes its own [ZenContainer] on unmount.
-/// - When [container] is provided externally, [ZenRootScope] borrows it and
-///   will **not** dispose it on unmount.
+/// - Use the default [ZenRootScope] constructor to create, initialize, and
+///   automatically dispose an owned [ZenContainer] on unmount. Configuration
+///   parameters ([storage], [mutationHandlers], [networkStream], [modules],
+///   [overrides], [observers], [onInit]) are read once when the container is
+///   created; provide a new [Key] if you want to recreate the container with
+///   different configuration.
+/// - Use [ZenRootScope.value] to bind an externally managed [ZenContainer].
+///   Borrowed containers are **not** disposed on unmount.
+///
+/// ### Frame-1 Rendering vs. Async Startup
+/// - When [loading] is omitted, [child] renders immediately on frame 1 while
+///   async [storage] hydration and `module.onInit()` finish in the background.
+/// - If frame-1 widgets depend on async `module.onInit()` completing first,
+///   pass a [loading] widget (and optional [onError] builder).
 ///
 /// ### Widget-Tree Scope Integration
 /// [ZenRootScope] exposes both its [ZenContainer] (`context.zenContainer`) and
@@ -54,12 +64,9 @@ class ZenRootScope extends StatefulWidget {
   /// The subtree that receives this container and root scope.
   final Widget child;
 
-  /// Optional externally owned [ZenContainer].
+  /// Externally owned [ZenContainer] supplied via [ZenRootScope.value].
   ///
-  /// When provided, [ZenRootScope] borrows it (will not dispose it on unmount)
-  /// and self-initialization parameters ([storage], [mutationHandlers],
-  /// [networkStream], [modules], [overrides], [observers], [onInit], [loading],
-  /// [onError]) must not be set.
+  /// Null for owned containers created by the default [ZenRootScope] constructor.
   final ZenContainer? container;
 
   /// Optional storage backend for offline query caching & mutation persistence.
@@ -98,10 +105,11 @@ class ZenRootScope extends StatefulWidget {
   /// Optional name for the owned [ZenContainer] (for debugging/DevTools).
   final String? name;
 
+  /// Creates a [ZenRootScope] that owns, initializes, and automatically
+  /// disposes its own isolated [ZenContainer] on unmount.
   const ZenRootScope({
     super.key,
     required this.child,
-    this.container,
     this.storage,
     this.mutationHandlers,
     this.networkStream,
@@ -113,20 +121,27 @@ class ZenRootScope extends StatefulWidget {
     this.onError,
     this.registerDevTools = true,
     this.name,
-  }) : assert(
-          container == null ||
-              (storage == null &&
-                  mutationHandlers == null &&
-                  networkStream == null &&
-                  modules == null &&
-                  overrides.length == 0 &&
-                  observers.length == 0 &&
-                  onInit == null &&
-                  loading == null &&
-                  onError == null),
-          'ZenRootScope: when passing an external container, configure storage, '
-          'modules, overrides, observers, and init directly on that container.',
-        );
+  }) : container = null;
+
+  /// Binds an externally owned [container] into the widget tree without taking
+  /// ownership of its lifecycle (the [container] is **not** disposed on unmount).
+  ///
+  /// Configure storage, modules, overrides, and observers directly on [container].
+  const ZenRootScope.value({
+    super.key,
+    required ZenContainer this.container,
+    required this.child,
+  })  : storage = null,
+        mutationHandlers = null,
+        networkStream = null,
+        modules = null,
+        overrides = const [],
+        observers = const [],
+        onInit = null,
+        loading = null,
+        onError = null,
+        registerDevTools = false,
+        name = null;
 
   /// Finds the nearest [ZenContainer] above [context], throwing
   /// [ZenScopeNotFoundException] if no [ZenRootScope] ancestor exists.

@@ -15,10 +15,10 @@ export 'controllers/zen_controller.dart';
 export 'controllers/zen_service.dart';
 
 // ===== SCOPES, CONTAINERS & MODULES =====
-export 'core/zen_container.dart';
+export 'core/zen_container.dart' hide ZenContainerInternal;
 export 'core/zen_container_observer.dart';
-export 'core/zen_override.dart';
-export 'core/zen_scope.dart';
+export 'core/zen_override.dart' hide ZenOverrideInternal;
+export 'core/zen_scope.dart' hide ZenScopeInternal;
 export 'core/zen_module.dart';
 
 // ===== REACTIVE SYSTEM =====

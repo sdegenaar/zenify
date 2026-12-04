@@ -29,7 +29,7 @@ testing architecture**
 
 ### Recommended (v3.0.0+): Zero-Singleton `ZenRootScope` & `ZenContainer`
 
-Wrap widget tests in `ZenRootScope` (or instantiate `ZenContainer` in pure Dart tests) with `ZenOverride` — **zero `Zen.reset()` boilerplate and 100% parallel-safe**:
+Wrap widget tests in `ZenRootScope` (or instantiate `ZenContainer` in pure Dart tests) with `ZenOverride` — **zero `Zen.reset()` boilerplate and complete per-test state isolation**:
 
 ```dart
 import 'package:flutter_test/flutter_test.dart';

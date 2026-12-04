@@ -190,12 +190,14 @@ class ZenStreamQuery<T> extends ZenController {
           error.value = err;
           status.value = ZenQueryStatus.error;
           ZenLogger.logError('Stream error [$queryKey]', err, stack);
+          container.notifyStreamQueryError(this, err, stack);
         },
       );
     } catch (e, s) {
       if (!_isDisposed) {
         error.value = e;
         status.value = ZenQueryStatus.error;
+        container.notifyStreamQueryError(this, e, s);
       }
       ZenLogger.logError('Failed to subscribe to stream [$queryKey]', e, s);
     }

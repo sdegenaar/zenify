@@ -10,6 +10,12 @@ import 'package:flutter/widgets.dart';
 /// Ideal when holding immutable state models in an `Rx<State>` and rebuilding
 /// leaf widgets strictly when their slice updates.
 ///
+/// > **Note on mutable `Rx` collections (`RxList`, `RxMap`, `RxSet`):**
+/// > Returning a mutated-in-place collection directly from [selector] compares
+/// > the same reference to itself (`_selected == next` is always `true`) and
+/// > skips rebuilds. Select an immutable value (e.g. `list.length`, `list.first`)
+/// > or use `ZenObserver` for in-place reactive collections.
+///
 /// Example:
 /// ```dart
 /// ZenSelector<User, String>(

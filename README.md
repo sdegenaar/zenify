@@ -47,9 +47,10 @@ feed.hasNextPage.value            // know when to stop
 feed.isFetchingNextPage.value     // drive your loading footer
 feed.data.value                   // all pages, reactive
 
-// Global reactive status — anywhere in the app tree
-Zen.isFetching                    // true if ANY query is in-flight
-Zen.isMutating                    // true if ANY mutation is in-flight
+// Reactive fetch/mutation status — container-scoped or global facade
+context.zenContainerRequired.isFetching // inside ZenRootScope apps
+Zen.isFetching                          // when using the global Zen.* facade
+Zen.isMutating                          // true if ANY mutation is in-flight
 ```
 
 ---

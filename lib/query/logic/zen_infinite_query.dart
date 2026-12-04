@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:zenify/query/core/zen_cancel_token.dart';
+import '../../core/zen_container.dart';
 import '../../core/zen_logger.dart';
 import '../../reactive/core/rx_value.dart';
 import 'zen_query.dart';
@@ -203,9 +204,7 @@ class ZenInfiniteQuery<T> extends ZenQuery<List<T>> {
     } catch (e, s) {
       _handleFetchError(e, s, token);
     } finally {
-      if (!container.isDisposed) {
-        container.activeFetches.value--;
-      }
+      container.decrementActiveFetches();
       if (!isDisposed) {
         flag.value = false;
         if (isNext && _nextPageCancelToken == token) {
