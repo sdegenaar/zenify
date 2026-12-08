@@ -173,6 +173,188 @@ void main() {
       final str = ex.toString();
       expect(str, contains('Zen.put(MyService())'));
     });
+
+    test('includes containerName and customSuggestion when provided', () {
+      final ex = ZenDependencyNotFoundException(
+        typeName: 'AuthService',
+        scopeName: 'RootScope',
+        containerName: 'MyApp',
+        customSuggestion: 'Use context.findInScope<AuthService>()',
+      );
+      final str = ex.toString();
+      expect(str, contains('Container=MyApp'));
+      expect(str, contains('Use context.findInScope<AuthService>()'));
+    });
+
+    test(
+        'global find miss hints when dependency lives in active ZenContainer (root, child, override, lazy without instantiating)',
+        () {
+      Zen.reset();
+      addTearDown(Zen.reset);
+
+      var lazyInvoked = false;
+      final appContainer = ZenContainer(name: 'MyApp');
+      final overrideOnly = ZenContainer(
+        name: 'OverrideApp',
+        overrides: [
+          ZenOverride.value<_DiagOnlyToken>(const _DiagOnlyToken('override')),
+        ],
+      );
+      addTearDown(() {
+        appContainer.dispose();
+        overrideOnly.dispose();
+      });
+
+      appContainer.putLazy<_DiagLazyService>(() {
+        lazyInvoked = true;
+        return _DiagLazyService();
+      });
+      final childScope = appContainer.createScope(name: 'ChildFeature');
+      childScope.put<_DiagChildService>(_DiagChildService(), tag: 'vip');
+
+      // Lazy registration in rootScope — must NOT instantiate factory
+      expect(
+        () => Zen.find<_DiagLazyService>(),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            allOf(
+              contains("active ZenRootScope container(s): 'MyApp'"),
+              contains('context.findInScope<_DiagLazyService>()'),
+              contains('ZenProvider.scoped'),
+            ),
+          ),
+        ),
+      );
+      expect(lazyInvoked, isFalse);
+
+      // Tagged registration in child scope
+      expect(
+        () => Zen.find<_DiagChildService>(tag: 'vip'),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            allOf(
+              contains("'MyApp'"),
+              contains("context.findInScope<_DiagChildService>(tag: 'vip')"),
+            ),
+          ),
+        ),
+      );
+
+      // Override-only container (rootScope never touched)
+      expect(
+        () => Zen.find<_DiagOnlyToken>(),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            contains("'OverrideApp'"),
+          ),
+        ),
+      );
+
+      // Multiple active containers holding the same type
+      appContainer.put<_DiagOnlyToken>(const _DiagOnlyToken('live'));
+      expect(
+        () => Zen.find<_DiagOnlyToken>(),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            allOf(contains("'MyApp'"), contains("'OverrideApp'")),
+          ),
+        ),
+      );
+    });
+
+    test(
+        'global find miss returns default Zen.put suggestion after custom container is disposed',
+        () {
+      Zen.reset();
+      addTearDown(Zen.reset);
+
+      final temp = ZenContainer(name: 'TempApp')
+        ..put<_DiagLazyService>(_DiagLazyService());
+      temp.dispose();
+
+      expect(
+        () => Zen.find<_DiagLazyService>(),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            allOf(
+              contains('Zen.put(_DiagLazyService())'),
+              isNot(contains('TempApp')),
+              isNot(contains('Container=')),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test(
+        'custom container miss hints when dependency is registered in ZenContainer.global (reverse split-brain)',
+        () {
+      Zen.reset();
+      addTearDown(Zen.reset);
+
+      Zen.put<_DiagLazyService>(_DiagLazyService(), tag: 'primary');
+      final appContainer = ZenContainer(name: 'IsolatedApp');
+      addTearDown(appContainer.dispose);
+
+      expect(
+        () => appContainer.find<_DiagLazyService>(tag: 'primary'),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            allOf(
+              contains('Container=IsolatedApp'),
+              contains(
+                "_DiagLazyService was not found in container 'IsolatedApp', but IS registered in ZenContainer.global",
+              ),
+              contains("c.put(_DiagLazyService(), tag: 'primary')"),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test(
+        'custom container miss suggests scope.put and never leaks sibling custom containers',
+        () {
+      Zen.reset();
+      addTearDown(Zen.reset);
+
+      final tenantA = ZenContainer(name: 'TenantA');
+      final tenantB = ZenContainer(name: 'TenantB')
+        ..put<_DiagLazyService>(_DiagLazyService());
+      addTearDown(() {
+        tenantA.dispose();
+        tenantB.dispose();
+      });
+
+      ZenConfig.verboseErrors = true;
+      expect(
+        () => tenantA.find<_DiagLazyService>(),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            allOf(
+              contains('Container: TenantA'),
+              contains('scope.put(_DiagLazyService());'),
+              isNot(contains('TenantB')),
+              isNot(contains('Zen.put(')),
+            ),
+          ),
+        ),
+      );
+    });
   });
 
   // ══════════════════════════════════════════════════════════
@@ -315,3 +497,12 @@ class _SimpleException extends ZenException {
   @override
   String get category => 'Test';
 }
+
+class _DiagOnlyToken {
+  final String label;
+  const _DiagOnlyToken(this.label);
+}
+
+class _DiagLazyService {}
+
+class _DiagChildService {}

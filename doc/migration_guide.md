@@ -60,14 +60,15 @@ After running the script: `dart analyze` will surface any remaining issues.
 | `Obx()` | `ZenObserver()` (`Obx` **removed in V2**) | Required rename |
 | `GetBuilder` | `ZenUpdater` | `ZenBuilder` fully removed — rename required |
 | `GetView<T>` | `ZenView<T>` | Same pattern |
-| `Get.put()` | `Zen.put()` | Same |
-| `Get.find()` | `Zen.find()` | Throws when missing — `findOrNull()` is the nullable form |
-| `Get.delete()` | `Zen.delete()` | Same |
-| `Get.lazyPut()` | `Zen.putLazy()` | Same concept |
-| `Bindings` | `ZenModule` | Scoped, not global |
-| `GetMaterialApp` | `MaterialApp` | No wrapper needed |
+| `Get.put()` | `scope.put()` / `container.put()` (or `Zen.put()` global facade) | Container-isolated with `ZenRootScope` |
+| `Get.find()` | `context.findInScope<T>()` / `scope.find<T>()` (or `Zen.find<T>()`) | Non-nullable, throws when missing — `findOrNull()` is nullable |
+| `Get.delete()` | `scope.delete()` / `container.delete()` (or `Zen.delete()`) | Same |
+| `Get.lazyPut()` | `scope.putLazy()` / `container.putLazy()` (or `Zen.putLazy()`) | Same concept |
+| `Bindings` | `ZenModule` / `ZenProvider.scoped<T>` | Scoped, not global |
+| `GetMaterialApp` | `ZenRootScope(child: MaterialApp(...))` | Isolated root container; standard `MaterialApp` |
 | `Get.to()` / `Get.back()` | Flutter Navigator or GoRouter | No built-in navigation |
-| `ever`, `once`, `debounce`, `interval` | `ZenWorkers` | Direct equivalents |
+| `ever`, `once`, `debounce`, `interval` | Controller `ever` / `once` / `debounce` / `interval` (or `ZenWorkers.*`) | Auto-disposed on `ZenController.onClose()` |
+| `Get.snackbar()` on state change | `ZenListener<T>` + `ScaffoldMessenger` | Real `BuildContext`, zero child rebuilds |
 | `GetStorage` | `ZenStorage` / `InMemoryStorage` | Interface-based |
 | `GetConnect` / Async state | `ZenQuery` / `ZenMutation` | Much more capable |
 
@@ -84,7 +85,7 @@ dependencies:
 
 # Add
 dependencies:
-  zenify: ^2.6.0
+  zenify: ^3.0.0
 ```
 
 ### 2. Update imports
@@ -105,12 +106,18 @@ void main() {
   runApp(GetMaterialApp(home: HomePage()));
 }
 
-// After
-void main() async {
-  await Zen.init();
-  runApp(MaterialApp(home: HomePage()));
+// After (v3.0 recommended — isolated container, zero global singletons)
+void main() {
+  runApp(
+    ZenRootScope(
+      modules: [AppModule()], // optional root services
+      child: const MaterialApp(home: HomePage()),
+    ),
+  );
 }
 ```
+
+> **Migrating incrementally?** The classic global facade (`await Zen.init(); runApp(MaterialApp(...));` with `Zen.put`/`Zen.find`) continues to work identically over `ZenContainer.global`, so you can port from GetX on day 1 and switch to `ZenRootScope` when ready. (Do not mix them in the same lookup — if `Zen.find<T>()` misses in debug mode while a `ZenRootScope` holds `T`, Zenify prints the exact container name and fix.)
 
 ---
 
@@ -280,9 +287,10 @@ await Get.putAsync(() async {
   return await service.init();
 });
 
-// After
+// After (v3.0 recommended — container-isolated & override-safe)
 class AuthService extends ZenService {
-  static AuthService get to => Zen.find<AuthService>();
+  static AuthService of(BuildContext context) =>
+      context.findInScope<AuthService>();
 
   final isLoggedIn = false.obs();
 
@@ -293,8 +301,16 @@ class AuthService extends ZenService {
   }
 }
 
-// Register
-Zen.put<AuthService>(AuthService(), isPermanent: true);
+// Register in ZenRootScope (ZenService is automatically permanent)
+runApp(
+  ZenRootScope(
+    onInit: (container) => container.put<AuthService>(AuthService()),
+    child: const MyApp(),
+  ),
+);
+
+// Or, with the classic global facade (Zen.init()):
+// Zen.put<AuthService>(AuthService());
 ```
 
 ---
@@ -359,24 +375,36 @@ GoRoute(
 )
 ```
 
-For app-wide services loaded at startup, register modules globally instead:
+For app-wide services loaded at startup, pass root modules to `ZenRootScope`:
 
 ```dart
-void main() async {
-  await Zen.init();
-  await Zen.registerModules([
-    CoreModule(),
-    AuthModule(),
-  ]);
-  runApp(MyApp());
+void main() {
+  runApp(
+    ZenRootScope(
+      modules: [
+        CoreModule(),
+        AuthModule(),
+      ],
+      child: const MyApp(),
+    ),
+  );
 }
+```
+
+For a single route controller that needs dependencies from an enclosing `ZenRoute` or `ZenRootScope`, use `ZenProvider.scoped<T>`:
+
+```dart
+ZenProvider.scoped<LoginController>(
+  create: (scope) => LoginController(auth: scope.find<AuthService>()),
+  child: const LoginPage(),
+)
 ```
 
 ---
 
 ## Workers
 
-Zenify has direct equivalents for all GetX workers:
+Zenify has direct equivalents for all GetX workers. Inside a `ZenController`, call the controller's built-in methods so they cancel automatically in `onClose()`:
 
 ```dart
 // Before
@@ -385,17 +413,14 @@ once(controller.count, (value) => print('first change: $value'));
 debounce(controller.count, (value) => search(value), const Duration(milliseconds: 500));
 interval(controller.count, (value) => sync(value), const Duration(seconds: 1));
 
-// After (inside a ZenController)
+// After (inside a ZenController — auto-disposed on close)
 @override
 void onInit() {
   super.onInit();
-  ZenWorkers.ever(count, (value) => print('changed: $value'));
-  ZenWorkers.once(count, (value) => print('first change: $value'));
-  ZenWorkers.debounce(count, (value) => search(value),
-      duration: Duration(milliseconds: 500));
-  ZenWorkers.interval(count, (value) => sync(value),
-      duration: Duration(seconds: 1));
-  // Workers are automatically cancelled when the controller closes
+  ever(count, (value) => print('changed: $value'));
+  once(count, (value) => print('first change: $value'));
+  debounce(count, (value) => search(value), const Duration(milliseconds: 500));
+  interval(count, (value) => sync(value), const Duration(seconds: 1));
 }
 ```
 
@@ -457,10 +482,20 @@ box.remove('token');
 
 // After — implement ZenStorage with your preferred backend
 // SharedPreferences example (see example/lib/demos/06_offline_and_sync/storage.dart):
-await Zen.init(storage: SharedPreferencesStorage());
+runApp(
+  ZenRootScope(
+    storage: SharedPreferencesStorage(),
+    child: const MyApp(),
+  ),
+);
 
-// For tests — built-in, no dependencies
-await Zen.init(storage: InMemoryStorage());
+// For widget tests — built-in, isolated, zero Zen.reset()
+await tester.pumpWidget(
+  ZenRootScope(
+    storage: InMemoryStorage(),
+    child: const MyApp(),
+  ),
+);
 ```
 
 The `ZenStorage` interface is simple to implement for any backend:
@@ -538,20 +573,26 @@ You get caching, deduplication, retries, and background refetch for free.
 
 ---
 
-## The `.to` Pattern
+## Service Access: `of(context)` vs. `.to`
 
-This is identical and works exactly the same in Zenify:
+In `v3.0.0` `ZenRootScope` apps, services live in your tree's isolated `ZenContainer` — **not** `ZenContainer.global`. Replace GetX's `.to` with `of(BuildContext context)` in widgets (just like `Theme.of(context)`), and use constructor injection or `late final svc = container.find<Svc>()` in controllers:
 
 ```dart
-// Both use the same static accessor pattern
 class CartService extends ZenService {
-  // Zen.find<T>() throws when missing — same as Get.find<T>()
+  // Recommended for ZenRootScope (isolated, override-safe, parallel-test-safe)
+  static CartService of(BuildContext context) =>
+      context.findInScope<CartService>();
+
+  // Optional shortcut only when using the classic global Zen.init() / Zen.put() facade
   static CartService get to => Zen.find<CartService>();
 
   final items = <CartItem>[].obs();
 }
 
-// Usage — unchanged from GetX
+// Usage in ZenRootScope apps
+CartService.of(context).items.add(item);
+
+// Usage in classic Zen.init() apps (unchanged from GetX for day-1 migration)
 CartService.to.items.add(item);
 ```
 
@@ -576,21 +617,22 @@ If your app relies heavily on GetX navigation or i18n, factor that into your mig
 
 ## Migration Checklist
 
-- [ ] Replace `get:` with `zenify: ^2.6.0` in `pubspec.yaml`
+- [ ] Replace `get:` with `zenify: ^3.0.0` in `pubspec.yaml`
 - [ ] Replace `import 'package:get/get.dart'` with `import 'package:zenify/zenify.dart'`
-- [ ] Change `GetMaterialApp` to `MaterialApp`, add `Zen.init()` in `main()`
+- [ ] Replace `GetMaterialApp` with `ZenRootScope(modules: [...], child: MaterialApp(...))` (or `await Zen.init()` for incremental day-1 migration)
 - [ ] Rename `GetxController` → `ZenController`, `GetxService` → `ZenService`
 - [ ] Add parentheses: `.obs` → `.obs()`
 - [ ] Rename `GetView` → `ZenView`
 - [ ] **Add controller parameter to every `ZenView.build()` override:** `build(BuildContext context)` → `build(BuildContext context, T controller)`
 - [ ] Rename `GetBuilder` → `ZenUpdater` (**required** — `ZenBuilder` fully removed, will not compile)
-- [ ] Rename `Get.put/find/delete` → `Zen.put/find/delete`
+- [ ] Replace `Get.put/find/delete` with `scope.put/find` / `context.findInScope<T>()` / `ZenProvider.scoped<T>` (or `Zen.put/find/delete` on day 1)
+- [ ] Replace `Service.to` with `Service.of(context)` once on `ZenRootScope`
 - [ ] Convert `Bindings` → `ZenModule` with `ZenRoute`
 - [ ] Migrate `Get.to/back/off` to Flutter Navigator or GoRouter
-- [ ] Migrate `Get.snackbar/dialog` to `ScaffoldMessenger`/`showDialog`
-- [ ] Replace GetStorage with a `ZenStorage` implementation
-- [ ] Replace manual async state with `ZenQuery`/`ZenMutation`
-- [ ] Update workers: `ever/debounce/interval` → `ZenWorkers.*`
+- [ ] Migrate `Get.snackbar/dialog` to `ZenListener<T>` + `ScaffoldMessenger`/`showDialog`
+- [ ] Replace GetStorage with a `ZenStorage` implementation passed to `ZenRootScope(storage: ...)`
+- [ ] Replace manual async state with `ZenQuery`/`ZenMutation` (via controller `query()` / `mutation()` / `listPutMutation()`)
+- [ ] Keep workers on `ZenController` (`ever`, `once`, `debounce`, `interval`) so they auto-dispose on close
 - [ ] **Remove any `ZenRouteObserver` usage** — it was removed in V2. Use `ZenRoute` instead; it handles controller lifecycle automatically when the widget leaves the tree.
 - [ ] Run `dart analyze` — fix any `invalid_override` errors on `ZenView.build`
 - [ ] Run `flutter test`

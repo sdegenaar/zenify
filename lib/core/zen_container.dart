@@ -803,4 +803,62 @@ extension ZenContainerInternal on ZenContainer {
     _consumerRefCounts.clear();
     _consumerCreatedQueries.clear();
   }
+
+  /// Whether this container holds a registration or override for [T] in any
+  /// live scope, without lazily creating [rootScope] or instantiating factories.
+  bool containsRegistration<T>({String? tag}) {
+    if (hasOverride<T>(tag: tag)) return true;
+    for (final scope in _activeScopes) {
+      if (!scope.isDisposed && scope.existsInThisScope<T>(tag: tag)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Builds a context-aware suggestion when `ZenScope.find<T>()` fails.
+  ///
+  /// Invoked exclusively on the throw path (zero overhead on lookup hits and
+  /// zero lazy-factory instantiation). In debug mode, detects split-brain
+  /// lookups between [ZenContainer.global] (`Zen.find` / `.to`) and active
+  /// `ZenRootScope` containers in both directions.
+  String? buildNotFoundSuggestion<T>({String? tag}) {
+    final typeName = T.toString();
+    final tagArg = tag != null ? "tag: '$tag'" : '';
+    final tagSuffix = tag != null ? ", tag: '$tag'" : '';
+    final isGlobal = identical(this, ZenContainer._global);
+
+    if (kDebugMode) {
+      if (isGlobal) {
+        final matches = <String>[];
+        for (final other in ZenContainer.activeContainers) {
+          if (!identical(other, ZenContainer._global) &&
+              other.containsRegistration<T>(tag: tag)) {
+            matches.add("'${other.name}'");
+          }
+        }
+        if (matches.isNotEmpty) {
+          return '$typeName was not found in ZenContainer.global, but IS '
+              'registered in active ZenRootScope container(s): '
+              '${matches.join(', ')}. Use '
+              'context.findInScope<$typeName>($tagArg) in widgets, '
+              'scope.find<$typeName>($tagArg) in modules or '
+              'ZenProvider.scoped, or constructor injection / late final '
+              'container.find<$typeName>($tagArg) in controllers instead of '
+              'Zen.find / .to.';
+        }
+      } else if (ZenContainer._global.containsRegistration<T>(tag: tag)) {
+        return "$typeName was not found in container '$name', but IS "
+            'registered in ZenContainer.global. Register it in your '
+            'ZenRootScope (via modules: or onInit: (c) => '
+            'c.put($typeName()$tagSuffix)) instead of Zen.put().';
+      }
+    }
+
+    if (!isGlobal) {
+      return 'scope.put($typeName()$tagSuffix); '
+          '(or register in ZenRootScope modules: / onInit:)';
+    }
+    return null;
+  }
 }

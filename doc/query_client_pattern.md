@@ -20,9 +20,6 @@ Zenify now implements global query configuration using the **TanStack Query Quer
 import 'package:zenify/zenify.dart';
 
 void main() {
-  // Initialize Zen
-  Zen.init();
-  
   // Create QueryClient with your app's default options
   const queryClient = ZenQueryClient(
     defaultOptions: ZenQueryClientOptions(
@@ -34,11 +31,14 @@ void main() {
       ),
     ),
   );
-  
-  // Register with Zen DI
-  Zen.put(queryClient);
-  
-  runApp(MyApp());
+
+  // Register in ZenRootScope (or call Zen.init(); Zen.put(queryClient); for global facade)
+  runApp(
+    ZenRootScope(
+      onInit: (container) => container.put(queryClient),
+      child: const MyApp(),
+    ),
+  );
 }
 ```
 

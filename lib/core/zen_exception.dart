@@ -187,16 +187,20 @@ class ZenDependencyNotFoundException extends ZenException {
     required String typeName,
     required String scopeName,
     String? tag,
+    String? containerName,
+    String? customSuggestion,
   }) : super(
           'Dependency not found',
           context: {
             'Type': typeName,
             'Scope': scopeName,
+            if (containerName != null) 'Container': containerName,
             if (tag != null) 'Tag': tag,
           },
-          suggestion: tag != null
-              ? 'Zen.put($typeName(), tag: \'$tag\');'
-              : 'Zen.put($typeName());',
+          suggestion: customSuggestion ??
+              (tag != null
+                  ? 'Zen.put($typeName(), tag: \'$tag\');'
+                  : 'Zen.put($typeName());'),
           docLink: 'https://github.com/sdegenaar/zenify#dependency-injection',
         );
 
@@ -236,10 +240,11 @@ class ZenControllerNotFoundException extends ZenException {
               'Two common causes:\n'
                   '   1. Forgot ZenProvider? Wrap your route:\n'
                   '      ZenProvider.create<$typeName>(create: () => $typeName(), child: const YourPage())\n'
-                  '   2. Used Zen.put<$typeName>() for a controller? That registers it globally but\n'
+                  '      (or ZenProvider.scoped<$typeName>(create: (scope) => ..., child: ...) when injecting parent dependencies)\n'
+                  '   2. Used Zen.put<$typeName>() for a controller? That registers it in ZenContainer.global, but\n'
                   '      ZenView only resolves from the widget tree — not the global scope.\n'
-                  '      • For page controllers: use ZenProvider.create<$typeName>() at your route.\n'
-                  '      • For global reactive state: use Zen.put + .to + ZenObserver instead of ZenView.',
+                  '      • For page controllers: use ZenProvider.create<$typeName>() or ZenProvider.scoped<$typeName>() at your route.\n'
+                  '      • For app-wide state: register in ZenRootScope (context.findInScope<$typeName>() + ZenObserver) or Zen.put + .to.',
           docLink:
               'https://github.com/sdegenaar/zenify/blob/main/doc/hierarchical_scopes_guide.md',
         );

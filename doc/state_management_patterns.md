@@ -105,9 +105,11 @@ The distinction between Controller and Service is **lifecycle intent**, not capa
 - Truly global state
 
 ```dart
-// Services live in RootScope
+// Services live in your ZenRootScope's RootScope (auto-permanent)
 class CartService extends ZenService {
-  static CartService get to => Zen.find<CartService>();
+  // Recommended for ZenRootScope apps (isolated & override-safe):
+  static CartService of(BuildContext context) =>
+      context.findInScope<CartService>();
 
   final items = <CartItem>[].obs();
   final total = 0.0.obs();
@@ -120,11 +122,19 @@ class CartService extends ZenService {
 
 // Register once at app startup
 void main() {
-  Zen.put(CartService());
-  Zen.put(AuthService());
-  runApp(MyApp());
+  runApp(
+    ZenRootScope(
+      onInit: (container) {
+        container.put(CartService());
+        container.put(AuthService());
+      },
+      child: const MyApp(),
+    ),
+  );
 }
 ```
+
+> Using the classic global `Zen.init()` / `Zen.put()` facade? You can also expose `static CartService get to => Zen.find<CartService>();`. Inside `ZenRootScope` apps, prefer `of(context)` in widgets and constructor injection or `container.find<CartService>()` in controllers.
 
 **Use Controller in Module Scope when:**
 - Shared across multiple pages in a feature
@@ -503,14 +513,14 @@ class CounterPage extends ZenView<CounterController> {
 }
 ```
 
-### 2. Global App State
+### 2. App-Wide State (`ZenRootScope`)
 
-**For app-wide state with static accessor:**
+**For app-wide reactive state with a scoped `of(context)` accessor:**
 
 ```dart
-// Controller with static accessor
 class AppStateController extends ZenController {
-  static AppStateController get to => Zen.find<AppStateController>();
+  static AppStateController of(BuildContext context) =>
+      context.findInScope<AppStateController>();
 
   final currentUser = Rx<User?>(null);
   final theme = ThemeMode.system.obs();
@@ -523,23 +533,33 @@ class AppStateController extends ZenController {
   }
 }
 
-// Register globally
+// Register in ZenRootScope (isPermanent keeps plain ZenControllers alive)
 void main() {
-  Zen.init();
-  Zen.put<AppStateController>(AppStateController(), isPermanent: true);
-  runApp(MyApp());
+  runApp(
+    ZenRootScope(
+      onInit: (container) {
+        container.put<AppStateController>(
+          AppStateController(),
+          isPermanent: true,
+        );
+      },
+      child: const MyApp(),
+    ),
+  );
 }
 
-// Access from anywhere
+// Access from any descendant widget
 class AnyWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        ZenObserver(() => Text('User: ${AppStateController.to.currentUser.value?.name ?? "Guest"}')),
-        if (AppStateController.to.isLoggedIn)
-          ProfileButton(),
-      ],
+    final appState = AppStateController.of(context);
+    return ZenObserver(
+      () => Column(
+        children: [
+          Text('User: ${appState.currentUser.value?.name ?? "Guest"}'),
+          if (appState.isLoggedIn) ProfileButton(),
+        ],
+      ),
     );
   }
 }
@@ -550,9 +570,10 @@ class AnyWidget extends StatelessWidget {
 **Services CAN have reactive state for business logic:**
 
 ```dart
-// Service with reactive state
+// Service with reactive state (ZenService is auto-permanent)
 class CartService extends ZenService {
-  static CartService get to => Zen.find<CartService>();
+  static CartService of(BuildContext context) =>
+      context.findInScope<CartService>();
 
   final cartItems = <CartItem>[].obs();
   final totalPrice = 0.0.obs();
@@ -565,30 +586,28 @@ class CartService extends ZenService {
   void _updateTotals() {
     totalPrice.value = cartItems.fold(0.0, (sum, item) => sum + item.price);
   }
-
-  @override
-  void onClose() {
-    // Cleanup happens automatically
-    super.onClose();
-  }
 }
 
-// Register globally
+// Register in ZenRootScope
 void main() {
-  Zen.init();
-  Zen.put<CartService>(CartService(), isPermanent: true);
-  runApp(MyApp());
+  runApp(
+    ZenRootScope(
+      onInit: (container) => container.put<CartService>(CartService()),
+      child: const MyApp(),
+    ),
+  );
 }
 
-// Use from anywhere
+// Use from any widget inside ZenRootScope
 class ProductCard extends StatelessWidget {
   final Product product;
 
   @override
   Widget build(BuildContext context) {
+    final cart = CartService.of(context);
     return ElevatedButton(
-      onPressed: () => CartService.to.addToCart(product),
-      child: ZenObserver(() => Text('Add to Cart (${CartService.to.cartItems.length})')),
+      onPressed: () => cart.addToCart(product),
+      child: ZenObserver(() => Text('Add to Cart (${cart.cartItems.length})')),
     );
   }
 }
