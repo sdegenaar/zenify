@@ -1,9 +1,7 @@
 // lib/core/zen_config.dart
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter/foundation.dart';
 import 'zen_environment.dart';
 import 'zen_log_level.dart';
-import 'zen_logger.dart';
 
 /// Configuration settings for Zenify framework
 class ZenConfig {
@@ -57,15 +55,6 @@ class ZenConfig {
   static bool enablePerformanceMetrics = false;
 
   // ============================================================================
-  // DEVELOPMENT & DEBUG FEATURES
-  // ============================================================================
-
-  /// Strict mode — no-op setting with no runtime effect.
-  @Deprecated(
-      'No-op setting with no runtime effect. Will be removed in v3.0.0.')
-  static bool strictMode = false;
-
-  // ============================================================================
   // UTILITY GETTERS
   // ============================================================================
 
@@ -92,9 +81,6 @@ class ZenConfig {
 
     // Performance & Metrics
     enablePerformanceMetrics = false;
-
-    // Development Features
-    strictMode = false;
   }
 
   /// Get current configuration as a map (for debugging)
@@ -106,7 +92,6 @@ class ZenConfig {
       'enableRouteLogging': enableRouteLogging,
       'verboseErrors': verboseErrors,
       'enablePerformanceMetrics': enablePerformanceMetrics,
-      'strictMode': strictMode,
       'shouldLogRoutes': shouldLogRoutes,
       'shouldLogNavigation': shouldLogNavigation,
     };
@@ -122,30 +107,10 @@ class ZenConfig {
   ///
   /// Example:
   /// ```dart
-  /// // Type-safe (recommended)
   /// ZenConfig.applyEnvironment(ZenEnvironment.production);
   /// ```
-  ///
-  /// Passing a [String] is deprecated and will be removed in `v3.0.0`.
-  /// Use [ZenEnvironment] enum values instead.
-  static void applyEnvironment(dynamic environment) {
-    final ZenEnvironment env;
-
-    if (environment is ZenEnvironment) {
-      env = environment;
-    } else if (environment is String) {
-      ZenLogger.logWarning(
-        'Passing String "$environment" to ZenConfig.applyEnvironment() is '
-        'deprecated and will be removed in v3.0.0. '
-        'Use ZenEnvironment.$environment instead.',
-      );
-      env = ZenEnvironment.fromString(environment);
-    } else {
-      throw ArgumentError(
-          'Environment must be ZenEnvironment or String, got ${environment.runtimeType}');
-    }
-
-    switch (env) {
+  static void applyEnvironment(ZenEnvironment environment) {
+    switch (environment) {
       case ZenEnvironment.production:
         _applyProductionConfig();
         break;
@@ -184,7 +149,6 @@ class ZenConfig {
     enableNavigationLogging = false;
     enableRouteLogging = false;
     enablePerformanceMetrics = false;
-    strictMode = false;
   }
 
   static void _applyProductionVerboseConfig() {
@@ -193,7 +157,6 @@ class ZenConfig {
     enableNavigationLogging = false;
     enableRouteLogging = false;
     enablePerformanceMetrics = true;
-    strictMode = false;
   }
 
   static void _applyStagingConfig() {
@@ -202,7 +165,6 @@ class ZenConfig {
     enableNavigationLogging = false;
     enableRouteLogging = false;
     enablePerformanceMetrics = true;
-    strictMode = false;
   }
 
   static void _applyDevelopmentConfig() {
@@ -211,7 +173,6 @@ class ZenConfig {
     enableNavigationLogging = true;
     enableRouteLogging = true;
     enablePerformanceMetrics = true;
-    strictMode = true;
   }
 
   static void _applyDebugConfig() {
@@ -220,7 +181,6 @@ class ZenConfig {
     enableNavigationLogging = true;
     enableRouteLogging = true;
     enablePerformanceMetrics = true;
-    strictMode = true;
   }
 
   static void _applyTraceConfig() {
@@ -229,7 +189,6 @@ class ZenConfig {
     enableNavigationLogging = true;
     enableRouteLogging = true;
     enablePerformanceMetrics = true;
-    strictMode = true;
   }
 
   static void _applyTestConfig() {
@@ -238,7 +197,6 @@ class ZenConfig {
     enableNavigationLogging = false;
     enableRouteLogging = false;
     enablePerformanceMetrics = false;
-    strictMode = true;
   }
 
   // ============================================================================
@@ -252,7 +210,6 @@ class ZenConfig {
   /// ZenConfig.configure(
   ///   level: ZenLogLevel.info,
   ///   performanceTracking: true,
-  ///   strict: true,
   /// );
   /// ```
   static void configure({
@@ -261,10 +218,6 @@ class ZenConfig {
     bool? navigationLogging,
     bool? routeLogging,
     bool? performanceTracking,
-    @Deprecated(
-      'No-op setting with no runtime effect. Will be removed in v3.0.0.',
-    )
-    bool? strict,
   }) {
     if (level != null) logLevel = level;
     if (rxTracking != null) enableRxTracking = rxTracking;
@@ -273,11 +226,10 @@ class ZenConfig {
     if (performanceTracking != null) {
       enablePerformanceMetrics = performanceTracking;
     }
-    if (strict != null) strictMode = strict;
   }
 
   // ============================================================================
-  // CONVENIENCE METHODS (for backward compatibility)
+  // CONVENIENCE METHODS
   // ============================================================================
 
   /// Apply development configuration (shorthand)

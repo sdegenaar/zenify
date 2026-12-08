@@ -1,18 +1,23 @@
 // lib/di/zen_lifecycle.dart
 import 'package:flutter/widgets.dart';
 import '../controllers/zen_controller.dart';
+import '../core/zen_container.dart';
 import '../core/zen_logger.dart';
 import '../core/zen_scope.dart';
-import '../query/core/zen_query_cache.dart';
-import 'zen_di.dart';
 
-/// Manages lifecycle events for controllers
+/// Manages lifecycle events for controllers and queries within a [ZenContainer].
 class ZenLifecycleManager {
-  // Singleton instance
-  static final ZenLifecycleManager instance = ZenLifecycleManager._();
+  /// Global lifecycle manager facade backed by [ZenContainer.global].
+  static ZenLifecycleManager get instance =>
+      ZenContainer.global.lifecycleManager;
 
-  // Private constructor
-  ZenLifecycleManager._();
+  final ZenContainer? _container;
+
+  /// The owning [ZenContainer] for this lifecycle manager.
+  ZenContainer get container => _container ?? ZenContainer.global;
+
+  /// Creates a lifecycle manager bound to [container] (defaults to [ZenContainer.global]).
+  ZenLifecycleManager({ZenContainer? container}) : _container = container;
 
   // App lifecycle observer
   _ZenAppLifecycleObserver? _lifecycleObserver;
@@ -23,7 +28,12 @@ class ZenLifecycleManager {
   void initializeController(ZenController controller) {
     try {
       if (!controller.isInitialized) {
-        controller.onInit();
+        try {
+          controller.onInit();
+        } catch (_) {
+          controller.restoreParentOnInitError();
+          rethrow;
+        }
 
         // Schedule onReady to be called after the current frame (if in widget context)
         // For pure DI tests, call onReady immediately
@@ -53,7 +63,7 @@ class ZenLifecycleManager {
   void initLifecycleObserver() {
     if (_lifecycleObserver == null) {
       try {
-        _lifecycleObserver = _ZenAppLifecycleObserver();
+        _lifecycleObserver = _ZenAppLifecycleObserver(this);
         WidgetsBinding.instance.addObserver(_lifecycleObserver!);
         ZenLogger.logDebug('Zen lifecycle observer initialized');
         // coverage:ignore-start
@@ -77,11 +87,9 @@ class ZenLifecycleManager {
     _lifecycleListeners.remove(listener);
   }
 
-  /// Get all controllers from all active scopes without duplicates
+  /// Get all controllers from all active scopes in this container without duplicates.
   List<ZenController> _getAllControllers() {
     final controllers = <ZenController>{};
-
-    // Get all active scopes (root hierarchy + standalone ZenProvider scopes)
     final allScopes = _getAllScopes();
 
     for (final scope in allScopes) {
@@ -93,8 +101,11 @@ class ZenLifecycleManager {
     return controllers.toList();
   }
 
-  /// Get all active scopes in the system (root hierarchy and standalone scopes)
+  /// Get all active scopes belonging to this container.
   List<ZenScope> _getAllScopes() {
+    final targetContainer = container;
+    if (targetContainer.isDisposed) return const [];
+
     final allScopes = <ZenScope>[];
     final visited = <String>{};
 
@@ -104,17 +115,14 @@ class ZenLifecycleManager {
       visited.add(scope.id);
       allScopes.add(scope);
 
-      // Traverse all child scopes
       for (final child in scope.childScopes) {
         traverseScope(child);
       }
     }
 
-    // Start from root scope
-    traverseScope(Zen.rootScope);
+    traverseScope(targetContainer.rootScope);
 
-    // Also include standalone scopes (e.g., ZenProvider scopes)
-    for (final scope in ZenScope.activeScopes) {
+    for (final scope in targetContainer.activeScopes) {
       traverseScope(scope);
     }
 
@@ -137,12 +145,17 @@ class ZenLifecycleManager {
   }
 }
 
-/// Monitors app lifecycle events and forwards them to controllers
+/// Monitors app lifecycle events and forwards them to a single [ZenLifecycleManager].
 class _ZenAppLifecycleObserver extends WidgetsBindingObserver {
+  final ZenLifecycleManager _manager;
+
+  _ZenAppLifecycleObserver(this._manager);
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // 1. Notify generic listeners (like ZenQueryCache)
-    for (final listener in ZenLifecycleManager.instance._lifecycleListeners) {
+    // 1. Notify generic listeners (like ZenQueryCache and ZenStreamQuery)
+    for (final listener in List<void Function(AppLifecycleState)>.of(
+        _manager._lifecycleListeners)) {
       try {
         listener(state);
       } catch (e, stack) {
@@ -150,9 +163,8 @@ class _ZenAppLifecycleObserver extends WidgetsBindingObserver {
       }
     }
 
-    // 2. Notify controllers
-    // Get all controllers from lifecycle manager
-    final allControllers = ZenLifecycleManager.instance._getAllControllers();
+    // 2. Notify controllers scoped to this container
+    final allControllers = _manager._getAllControllers();
 
     switch (state) {
       case AppLifecycleState.resumed:
@@ -179,7 +191,7 @@ class _ZenAppLifecycleObserver extends WidgetsBindingObserver {
 
   void _pauseQueries() {
     try {
-      final queries = ZenQueryCache.instance.getAllQueries();
+      final queries = _manager.container.queryCache.getAllQueries();
       for (final query in queries) {
         if (query.config.autoPauseOnBackground) {
           query.pause();
@@ -195,7 +207,7 @@ class _ZenAppLifecycleObserver extends WidgetsBindingObserver {
 
   void _resumeQueries() {
     try {
-      final queries = ZenQueryCache.instance.getAllQueries();
+      final queries = _manager.container.queryCache.getAllQueries();
       for (final query in queries) {
         query.resume();
       }

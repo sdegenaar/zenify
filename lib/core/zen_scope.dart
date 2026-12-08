@@ -2,8 +2,10 @@
 import 'package:flutter/foundation.dart';
 import '../controllers/zen_controller.dart';
 import '../controllers/zen_service.dart';
+import 'zen_container.dart';
 import 'zen_exception.dart';
 import 'zen_logger.dart';
+import 'zen_override.dart';
 
 /// Internal record pairing a lazy factory function with its permanence tracking key.
 class _FactoryEntry {
@@ -39,19 +41,16 @@ class ZenScope {
   // Monotonic counter for guaranteed-unique scope IDs even within the same millisecond
   static int _idCounter = 0;
 
-  // Lightweight disposal-managed registry of all live scopes (including standalone
-  // ZenProvider scopes) so lifecycle forwarding and DevTools can observe them
-  // without altering DI parent-lookup semantics.
-  static final Set<ZenScope> _activeScopes = {};
+  /// All currently active (non-disposed) scopes on [ZenContainer.global].
+  static List<ZenScope> get activeScopes => ZenContainer.global.activeScopes;
 
-  /// All currently active (non-disposed) scopes across the application.
-  static List<ZenScope> get activeScopes =>
-      List.unmodifiable(_activeScopes.where((s) => !s.isDisposed));
-
-  /// Clears tracked active scopes (used internally by `Zen.reset`).
+  /// Clears tracked active scopes on [ZenContainer.global].
   static void clearActiveScopes() {
-    _activeScopes.clear();
+    ZenContainer.global.clearActiveScopes();
   }
+
+  /// The [ZenContainer] that owns this scope.
+  final ZenContainer container;
 
   // Parent scope for hierarchical lookup
   final ZenScope? parent;
@@ -82,17 +81,19 @@ class ZenScope {
   // Store custom disposal functions
   final List<Function()> _disposers = [];
 
-  /// Creates a new scope
+  /// Creates a new scope bound to [container] (defaults to `parent?.container ?? ZenContainer.global`).
   ZenScope({
     this.parent,
     this.name,
     String? id,
-  }) : id = id ?? '${name ?? 'scope'}-${++_idCounter}' {
+    ZenContainer? container,
+  })  : container = container ?? parent?.container ?? ZenContainer.global,
+        id = id ?? '${name ?? 'scope'}-${++_idCounter}' {
     // Add to parent's child scopes
     parent?._childScopes.add(this);
 
-    // Track in live-scope registry for lifecycle & DevTools visibility
-    _activeScopes.add(this);
+    // Track in owning container's live-scope registry
+    this.container.registerScope(this);
 
     ZenLogger.logDebug('Created scope: $name (id: ${this.id})');
   }
@@ -111,6 +112,9 @@ class ZenScope {
   ///
   /// [ZenService] instances default to `isPermanent = true`.
   /// All other types default to `isPermanent = false`.
+  ///
+  /// If this scope's [container] defines a `ZenOverride` for `(T, tag)`, the
+  /// override takes precedence and [instance] is not registered.
   T put<T>(T instance, {String? tag, bool? isPermanent}) {
     if (_disposed) {
       throw ZenDisposedScopeException(
@@ -119,8 +123,23 @@ class ZenScope {
       );
     }
 
+    final override = container.findOverride<T>(tag: tag);
+    if (override != null) {
+      container.markOverrideConsumed(override.overrideKey);
+      return override.resolvePut(this);
+    }
+
+    if (container.hasOverrides) {
+      container.checkSupertypeOverrideMismatch(T, instance, tag: tag);
+    }
+
+    return _putDirect<T>(instance, tag: tag, isPermanent: isPermanent);
+  }
+
+  T _putDirect<T>(T instance, {String? tag, bool? isPermanent}) {
     // Auto-initialize ZenController instances (ZenService extends ZenController)
     if (instance is ZenController) {
+      instance.attachContainer(container);
       _initializeController(instance);
     }
 
@@ -164,6 +183,8 @@ class ZenScope {
       _useCount[key] = permanent ? -1 : 0;
     }
 
+    container.notifyDependencyRegistered(this, T, instance, tag: tag);
+
     ZenLogger.logDebug(
         'Registered $T${tag != null ? ' with tag $tag' : ''} (${permanent ? 'permanent' : 'temporary'})');
 
@@ -195,6 +216,27 @@ class ZenScope {
           'A factory that creates new instances cannot be permanent.');
     }
 
+    final override = container.findOverride<T>(tag: tag);
+    if (override != null) {
+      container.markOverrideConsumed(override.overrideKey);
+      override.resolvePutLazy(this);
+      return;
+    }
+
+    _putLazyDirect<T>(
+      factory,
+      tag: tag,
+      isPermanent: isPermanent,
+      alwaysNew: alwaysNew,
+    );
+  }
+
+  void _putLazyDirect<T>(
+    T Function() factory, {
+    String? tag,
+    bool isPermanent = false,
+    bool alwaysNew = false,
+  }) {
     final key = _makeKey<T>(tag);
     final trackingKey = _getDependencyKey(T, tag);
 
@@ -221,13 +263,31 @@ class ZenScope {
 
   /// Find a dependency by type and optional tag (searches hierarchy).
   ///
-  /// Returns `null` if not found or if this scope is disposed.
+  /// Throws [ZenDependencyNotFoundException] with the missing type name, scope
+  /// name, optional tag, and registration suggestion if not found (or if this
+  /// scope is disposed).
   ///
-  /// Note: In `v3.0.0`, `find<T>()` will align with `Zen.find<T>()` by
-  /// returning non-nullable `T` (throwing [ZenDependencyNotFoundException] when
-  /// missing). Prefer [findOrNull] for nullable lookups and [require] for
-  /// non-nullable lookups to stay forward-compatible.
-  T? find<T>({String? tag}) {
+  /// Symmetric with `Zen.find<T>()`. For nullable lookups, use [findOrNull].
+  T find<T>({String? tag}) {
+    final result = findOrNull<T>(tag: tag);
+    if (result == null) {
+      final isGlobal = identical(container, ZenContainer.global);
+      throw ZenDependencyNotFoundException(
+        typeName: T.toString(),
+        scopeName: name ?? 'UnnamedScope',
+        tag: tag,
+        containerName: isGlobal ? null : container.name,
+        customSuggestion: container.buildNotFoundSuggestion<T>(tag: tag),
+      );
+    }
+    return result;
+  }
+
+  /// Find a dependency by type and optional tag (searches hierarchy), returning
+  /// `null` if not found or if this scope is disposed.
+  ///
+  /// Symmetric with `Zen.findOrNull<T>()`.
+  T? findOrNull<T>({String? tag}) {
     if (_disposed) {
       return null;
     }
@@ -235,19 +295,18 @@ class ZenScope {
     // First try in this scope
     final result = findInThisScope<T>(tag: tag);
     if (result != null) {
+      if (container.hasOverrides) {
+        final override = container.findOverride<T>(tag: tag);
+        if (override != null) {
+          container.markOverrideConsumed(override.overrideKey);
+        }
+      }
       return result;
     }
 
     // If not found and we have a parent, look there
-    return parent?.find<T>(tag: tag);
+    return parent?.findOrNull<T>(tag: tag);
   }
-
-  /// Find a dependency by type and optional tag (searches hierarchy), returning
-  /// `null` if not found or if this scope is disposed.
-  ///
-  /// Symmetric with `Zen.findOrNull<T>()`. Prefer this over `find<T>()` for
-  /// nullable lookups so code stays forward-compatible with `v3.0.0`.
-  T? findOrNull<T>({String? tag}) => find<T>(tag: tag);
 
   /// Find a dependency only in this specific scope (not in parents)
   T? findInThisScope<T>({String? tag}) {
@@ -294,31 +353,10 @@ class ZenScope {
     }
   }
 
-  /// Require a dependency — throws [ZenDependencyNotFoundException] with a
-  /// helpful message if the type is not registered in this scope hierarchy.
-  ///
-  /// Prefer this over `find<T>()!` (null-assertion) in production code.
-  /// The thrown exception includes the type name, scope name, optional tag,
-  /// and a ready-to-paste registration suggestion.
-  ///
-  /// ```dart
-  /// // ❌ Avoid — crashes with null-dereference, no context
-  /// final svc = scope.find<MyService>()!;
-  ///
-  /// // ✅ Prefer — throws ZenDependencyNotFoundException with actionable message
-  /// final svc = scope.require<MyService>();
-  /// ```
-  T require<T>({String? tag}) {
-    final result = find<T>(tag: tag);
-    if (result == null) {
-      throw ZenDependencyNotFoundException(
-        typeName: T.toString(),
-        scopeName: name ?? 'UnnamedScope',
-        tag: tag,
-      );
-    }
-    return result;
-  }
+  /// Require a dependency — alias for [find] that throws
+  /// [ZenDependencyNotFoundException] if the type is not registered in this
+  /// scope hierarchy.
+  T require<T>({String? tag}) => find<T>(tag: tag);
 
   /// Check if a dependency exists (instance or lazy factory) in this scope hierarchy
   /// without instantiating any lazy factories.
@@ -436,6 +474,7 @@ class ZenScope {
     if (_factories.containsKey(factoryKey)) {
       _factories.remove(factoryKey);
       _useCount.remove(key);
+      container.notifyDependencyDeleted(this, T, tag: tag);
       return true;
     }
 
@@ -491,6 +530,8 @@ class ZenScope {
       instanceToDelete.dispose();
     }
 
+    container.notifyDependencyDeleted(this, T, tag: tag);
+
     ZenLogger.logDebug(
         'Deleted dependency $T${tag != null ? ' with tag $tag' : ''}');
 
@@ -528,6 +569,8 @@ class ZenScope {
         instance.dispose();
       }
 
+      container.notifyDependencyDeleted(this, registeredType, tag: tag);
+
       deletedAny = true;
     }
 
@@ -563,6 +606,8 @@ class ZenScope {
     if (instance is ZenController && !instance.isDisposed) {
       instance.dispose();
     }
+
+    container.notifyDependencyDeleted(this, type);
 
     return true;
   }
@@ -646,9 +691,8 @@ class ZenScope {
 
     // Remove this scope from parent's children and live registry
     parent?._childScopes.remove(this);
-    _activeScopes.remove(this);
-
     _disposed = true;
+    container.unregisterScope(this);
   }
 
   /// Clear all dependencies from this scope
@@ -840,7 +884,12 @@ class ZenScope {
     if (!controller.isInitialized) {
       ZenLogger.logDebug(
           'Auto-initializing ZenController: ${controller.runtimeType}');
-      controller.onInit();
+      try {
+        controller.onInit();
+      } catch (_) {
+        controller.restoreParentOnInitError();
+        rethrow;
+      }
     }
     if (!controller.isReady) {
       ZenLogger.logDebug(
@@ -867,6 +916,7 @@ class ZenScope {
 
     // Auto-initialize ZenController instances (ZenService extends ZenController)
     if (instance is ZenController) {
+      instance.attachContainer(container);
       _initializeController(instance);
     }
 
@@ -888,6 +938,12 @@ class ZenScope {
       _factories.remove(key);
     }
 
+    container.notifyDependencyRegistered(this, T, instance, tag: tag);
+
+    if (container.hasOverrides && !container.hasOverride<T>(tag: tag)) {
+      container.checkSupertypeOverrideMismatch(T, instance, tag: tag);
+    }
+
     ZenLogger.logDebug(
         'Created ${isSingleton ? 'lazy' : 'factory'} instance for $T${tag != null ? ' with tag $tag' : ''}');
 
@@ -903,4 +959,26 @@ class ZenScope {
         'lazy dependencies: ${_factories.length}, '
         'children: ${_childScopes.length}}';
   }
+}
+
+/// Internal registration hooks for [ZenScope], used by `ZenOverride`.
+/// Hidden from public barrel exports (`zenify.dart` and `core.dart`).
+extension ZenScopeInternal on ZenScope {
+  /// Register a dependency directly without consulting container overrides.
+  T putDirect<T>(T instance, {String? tag, bool? isPermanent}) =>
+      _putDirect<T>(instance, tag: tag, isPermanent: isPermanent);
+
+  /// Register a lazy factory directly without consulting container overrides.
+  void putLazyDirect<T>(
+    T Function() factory, {
+    String? tag,
+    bool isPermanent = false,
+    bool alwaysNew = false,
+  }) =>
+      _putLazyDirect<T>(
+        factory,
+        tag: tag,
+        isPermanent: isPermanent,
+        alwaysNew: alwaysNew,
+      );
 }

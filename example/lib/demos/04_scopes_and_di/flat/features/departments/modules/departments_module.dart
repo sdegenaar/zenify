@@ -18,9 +18,9 @@ class DepartmentsModule extends ZenModule {
   void register(ZenScope scope) {
     ZenLogger.logInfo('🚀 Registering Departments-level services');
 
-    final apiService = Zen.find<ApiService>();
-    final cacheService = Zen.find<CacheService>();
-    final navigationService = Zen.find<NavigationService>();
+    final apiService = scope.find<ApiService>();
+    final cacheService = scope.find<CacheService>();
+    final navigationService = scope.find<NavigationService>();
 
     // Register feature-specific services
     final departmentService = scope.put<DepartmentService>(
@@ -50,7 +50,7 @@ class DepartmentsModule extends ZenModule {
     ZenLogger.logInfo('🔧 Initializing Departments Module...');
 
     // Pre-load departments data
-    final departmentService = scope.find<DepartmentService>()!;
+    final departmentService = scope.find<DepartmentService>();
     await departmentService.loadDepartments();
 
     ZenLogger.logInfo('✅ Departments Module initialized successfully');
@@ -61,8 +61,8 @@ class DepartmentsModule extends ZenModule {
     ZenLogger.logInfo('🧹 Disposing Departments Module...');
 
     // Cleanup services
-    final departmentService = scope.find<DepartmentService>();
-    final employeeService = scope.find<EmployeeService>();
+    final departmentService = scope.findOrNull<DepartmentService>();
+    final employeeService = scope.findOrNull<EmployeeService>();
 
     departmentService?.dispose();
     employeeService?.dispose();

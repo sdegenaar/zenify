@@ -353,13 +353,17 @@ Zenify exports `InMemoryStorage` — a zero-dependency in-memory adapter that sh
 ```dart
 import 'package:zenify/zenify.dart';
 
-// Perfect for tests:
+// Perfect for isolated tests (zero Zen.reset()):
 final storage = InMemoryStorage();
-ZenQueryCache.instance.setStorage(storage);
+final container = ZenContainer();
+await container.init(storage: storage);
 
-// Or conditionally in your app:
-await Zen.init(
-  storage: kDebugMode ? InMemoryStorage() : SharedPreferencesStorage(),
+// Or conditionally in your app with ZenRootScope:
+runApp(
+  ZenRootScope(
+    storage: kDebugMode ? InMemoryStorage() : SharedPreferencesStorage(),
+    child: const MyApp(),
+  ),
 );
 
 // Useful extras:
@@ -370,32 +374,33 @@ storage.length;                // How many entries
 
 ### Initialization
 
-Pass your storage instance to `Zen.init()`. This single line enables both **Cache Persistence** and the **Mutation Queue**.
+Pass your `storage`, optional `mutationHandlers`, and `networkStream` directly to `ZenRootScope`. Zenify wires all three synchronously before `onInit` and `module.register` run, enabling both **Cache Persistence** and the **Mutation Queue**.
 
 ```dart
-void main() async {
-  await Zen.init(
-    storage: SharedPreferencesStorage(),
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
 
-    // Optional: Register Mutation Handlers (see Section 3)
-    mutationHandlers: {
-      'create_post': (payload) => api.createPost(payload),
-    },
+  final networkStream = Connectivity().onConnectivityChanged.map(
+    (results) => !results.contains(ConnectivityResult.none),
   );
 
-  // Set up network monitoring (required for offline/online detection)
-  // Use 'connectivity_plus' or any package that emits a bool stream.
-  Zen.setNetworkStream(
-    Connectivity().onConnectivityChanged.map(
-      (results) => !results.contains(ConnectivityResult.none),
+  runApp(
+    ZenRootScope(
+      storage: SharedPreferencesStorage(),
+      networkStream: networkStream,
+      // Optional: Register Mutation Handlers (see Section 3)
+      mutationHandlers: {
+        'create_post': (payload) => api.createPost(payload),
+      },
+      child: const MyApp(),
     ),
   );
-
-  runApp(MyApp());
 }
 ```
 
-**Note:** `Zen.setNetworkStream` expects a `Stream<bool>`:
+> Using the classic global facade? `await Zen.init(storage: ..., mutationHandlers: ...)` + `Zen.setNetworkStream(networkStream)` works identically on `ZenContainer.global`.
+
+**Note:** `networkStream` expects a `Stream<bool>`:
 - `true` = device is online
 - `false` = device is offline
 
@@ -438,23 +443,26 @@ The `mutationKey` is required to identify the mutation in the persistent queue.
 final createPostMutation = ZenMutation<Post, Map<String, dynamic>>(
   mutationKey: 'create_post', // Required for queuing
   mutationFn: (data) => api.createPost(data),
-  onSuccess: (post, vars) => print('Posted!'),
+  onSuccess: (post, vars, _) => print('Posted!'),
 );
 ```
 
 ### Step 2: Register a Handler
 
-Since we cannot save Dart functions to disk, you must register a "Handler" for each key in `Zen.init()`.
+Since we cannot save Dart functions to disk, register a handler for each key on `ZenRootScope` (or `Zen.init()` when using the global facade).
 
 ```dart
-await Zen.init(
-  storage: MyStorage(),
-  mutationHandlers: {
-    // This runs when the queue replays in the background
-    'create_post': (payload) async {
-      await api.createPost(payload);
+runApp(
+  ZenRootScope(
+    storage: MyStorage(),
+    mutationHandlers: {
+      // This runs when the queue replays in the background
+      'create_post': (payload) async {
+        await api.createPost(payload);
+      },
     },
-  },
+    child: const MyApp(),
+  ),
 );
 ```
 

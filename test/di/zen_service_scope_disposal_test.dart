@@ -117,8 +117,7 @@ void main() {
       scope.putLazy<TestZenService>(() => TestZenService('lazy'));
 
       final service = scope.find<TestZenService>();
-      expect(service, isNotNull);
-      expect(service!.name, 'lazy');
+      expect(service.name, 'lazy');
       expect(service.isInitialized, true);
       expect(service.initCalled, true);
 

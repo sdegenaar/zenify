@@ -4,23 +4,22 @@ import 'package:zenify/zenify.dart';
 import 'ecommerce/pages/splash_page.dart';
 import 'ecommerce/routes/app_routes.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Initialize Zenify FIRST and ONLY ONCE
-  Zen.init(registerDevTools: true);
 
   // Configure for development with detailed logging
   ZenConfig.applyEnvironment(ZenEnvironment.development);
 
-  // Register the AppModule and AWAIT completion
-  await Zen.registerModules([
-    AppModule(),
-  ]);
-
-  ZenLogger.logInfo('🚀 App initialization complete');
-
-  runApp(const ECommerceApp());
+  runApp(
+    ZenRootScope(
+      name: 'ECommerceDemo',
+      registerDevTools: true,
+      modules: [
+        AppModule(),
+      ],
+      child: const ECommerceApp(),
+    ),
+  );
 }
 
 class ECommerceApp extends StatelessWidget {

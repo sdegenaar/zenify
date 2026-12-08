@@ -17,7 +17,7 @@ class FeedController extends ZenController {
   void onInit() {
     super.onInit();
 
-    postsQuery = ZenQuery(
+    postsQuery = query<List<Post>>(
       queryKey: 'feed',
       fetcher: (_) => MockApi.getPosts(),
       config: ZenQueryConfig(
@@ -30,15 +30,15 @@ class FeedController extends ZenController {
       ),
     );
 
-    // ✨ NEW: Using optimistic helpers (3 lines vs 15+)
-    createPostMutation = ZenMutation.listPut<Post>(
+    // ✨ v3.0: Container-bound, auto-tracked optimistic list helpers
+    createPostMutation = listPutMutation<Post>(
       queryKey: 'feed',
       mutationKey: 'create_post',
       mutationFn: (post) => MockApi.createPost(post),
     );
 
-    // ✨ NEW: Using optimistic helper for updates
-    likeMutation = ZenMutation.listSet<Post>(
+    // ✨ v3.0: Optimistic helper for updates
+    likeMutation = listSetMutation<Post>(
       queryKey: 'feed',
       mutationKey: 'like_post',
       mutationFn: (post) async {
@@ -48,8 +48,8 @@ class FeedController extends ZenController {
       where: (item, updated) => item.id == updated.id,
     );
 
-    // ✨ NEW: Using optimistic helper for deletes
-    deleteMutation = ZenMutation.listRemove<Post>(
+    // ✨ v3.0: Optimistic helper for deletes
+    deleteMutation = listRemoveMutation<Post>(
       queryKey: 'feed',
       mutationKey: 'delete_post',
       mutationFn: (post) => MockApi.deletePost(post.id),

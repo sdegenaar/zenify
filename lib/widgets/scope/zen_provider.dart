@@ -73,6 +73,8 @@ class ZenProvider extends StatefulWidget {
   /// Convenience method to create a scope with a single controller.
   ///
   /// This is the recommended way to scope a single controller to a route or widget tree.
+  /// If the controller needs dependencies from an enclosing [ZenScope] (such as a
+  /// parent [ZenRoute] module or [ZenRootScope]), use [ZenProvider.scoped].
   static ZenProvider create<T extends Object>({
     Key? key,
     required T Function() create,
@@ -81,8 +83,41 @@ class ZenProvider extends StatefulWidget {
   }) {
     return ZenProvider(
       key: key,
-      moduleBuilder: () =>
-          _SingleItemModule<T>(create, scopeName ?? 'Scope_${T.toString()}'),
+      moduleBuilder: () => _SingleItemModule<T>(
+        (_) => create(),
+        scopeName ?? 'Scope_${T.toString()}',
+      ),
+      child: child,
+    );
+  }
+
+  /// Convenience method to create a scope with a single controller whose factory
+  /// receives the newly created [ZenScope].
+  ///
+  /// Ideal for injecting dependencies from parent scopes (including an enclosing
+  /// [ZenRoute] module or [ZenRootScope] with [ZenOverride]s) without touching
+  /// the global `Zen.find()` facade or adding an intermediate `Builder`:
+  ///
+  /// ```dart
+  /// ZenProvider.scoped<LoginController>(
+  ///   create: (scope) => LoginController(auth: scope.find<AuthService>()),
+  ///   child: const LoginPage(),
+  /// )
+  /// ```
+  ///
+  /// Skips calling [create] when [T] is overridden in the owning [ZenContainer].
+  static ZenProvider scoped<T extends Object>({
+    Key? key,
+    required T Function(ZenScope scope) create,
+    String? scopeName,
+    required Widget child,
+  }) {
+    return ZenProvider(
+      key: key,
+      moduleBuilder: () => _SingleItemModule<T>(
+        create,
+        scopeName ?? 'Scope_${T.toString()}',
+      ),
       child: child,
     );
   }
@@ -314,36 +349,29 @@ extension ZenScopeExtension on BuildContext {
 
   /// Finds a dependency in the current scope
   T findInScope<T>({String? tag}) {
-    final scope = zenScopeRequired;
-    final result = scope.find<T>(tag: tag);
-    if (result == null) {
-      throw ZenDependencyNotFoundException(
-        typeName: T.toString(),
-        scopeName: scope.name ?? 'UnnamedScope',
-        tag: tag,
-      );
-    }
-    return result;
+    return zenScopeRequired.find<T>(tag: tag);
   }
 
   /// Finds a dependency in the current scope, returning null if not found
   T? findInScopeOrNull<T>({String? tag}) {
-    final scope = zenScope;
-    return scope?.find<T>(tag: tag);
+    return zenScope?.findOrNull<T>(tag: tag);
   }
 }
 
-/// Internal module for single-controller scope creation via [ZenProvider.create].
+/// Internal module for single-controller scope creation via [ZenProvider.create]
+/// and [ZenProvider.scoped].
 class _SingleItemModule<T extends Object> extends ZenModule {
   @override
   final String name;
 
-  final T Function() _create;
+  final T Function(ZenScope scope) _create;
 
   _SingleItemModule(this._create, this.name);
 
   @override
   void register(ZenScope scope) {
-    scope.put<T>(_create());
+    if (!scope.container.hasOverride<T>()) {
+      scope.put<T>(_create(scope));
+    }
   }
 }

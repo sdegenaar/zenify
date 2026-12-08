@@ -27,7 +27,46 @@ testing architecture**
 
 ## Quick Start
 
-### Setup
+### Recommended (v3.0.0+): Zero-Singleton `ZenRootScope` & `ZenContainer`
+
+Wrap widget tests in `ZenRootScope` (or instantiate `ZenContainer` in pure Dart tests) with `ZenOverride` — **zero `Zen.reset()` boilerplate and complete per-test state isolation**:
+
+```dart
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zenify/zenify.dart';
+
+void main() {
+  testWidgets('isolated widget test with ZenOverride', (tester) async {
+    await tester.pumpWidget(
+      ZenRootScope(
+        modules: [AppModule()],
+        overrides: [
+          ZenOverride.value<ApiClient>(FakeApiClient()),
+          ZenOverride.lazy<AuthService>(() => FakeAuthService()),
+        ],
+        registerDevTools: false,
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Test User'), findsOneWidget);
+  });
+
+  test('isolated pure-Dart container test', () {
+    final container = ZenContainer(
+      overrides: [ZenOverride.value<ApiClient>(FakeApiClient())],
+    );
+    addTearDown(container.dispose);
+
+    final api = container.find<ApiClient>();
+    expect(api, isA<FakeApiClient>());
+  });
+}
+```
+
+### Global Facade Setup (`Zen.testMode()`)
+
+For tests exercising the global `Zen.*` facade (`ZenContainer.global`):
 
 Add Zenify's testing utilities to your test file:
 

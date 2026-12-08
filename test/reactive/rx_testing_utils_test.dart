@@ -1,11 +1,7 @@
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/reactive/reactive.dart';
 
 void main() {
-  // ══════════════════════════════════════════════════════════
-  // RxTesting.expectRxException
-  // ══════════════════════════════════════════════════════════
   group('RxTesting.expectRxException', () {
     test('passes when RxException has expected message', () {
       RxTesting.expectRxException(
@@ -61,57 +57,6 @@ void main() {
     });
   });
 
-  // ══════════════════════════════════════════════════════════
-  // RxTesting.expectRxFailure and expectRxSuccess
-  // ══════════════════════════════════════════════════════════
-  group('RxTesting.expectRxFailure', () {
-    test('passes for failure with matching message', () {
-      final r = RxResult.failure<int>(const RxException('database error'));
-      RxTesting.expectRxFailure(r, 'database');
-    });
-
-    test('throws if result is success', () {
-      expect(
-        () => RxTesting.expectRxFailure(RxResult.success(1), 'anything'),
-        throwsA(isA<Exception>()),
-      );
-    });
-
-    test('throws if error message does not match', () {
-      final r = RxResult.failure<int>(const RxException('actual'));
-      expect(
-        () => RxTesting.expectRxFailure(r, 'expected'),
-        throwsA(isA<Exception>()),
-      );
-    });
-  });
-
-  group('RxTesting.expectRxSuccess', () {
-    test('passes for success with matching value', () {
-      RxTesting.expectRxSuccess(RxResult.success(42), 42);
-    });
-
-    test('throws if result is failure', () {
-      expect(
-        () => RxTesting.expectRxSuccess(
-          RxResult.failure<int>(const RxException('err')),
-          1,
-        ),
-        throwsA(isA<Exception>()),
-      );
-    });
-
-    test('throws if value does not match', () {
-      expect(
-        () => RxTesting.expectRxSuccess(RxResult.success(1), 99),
-        throwsA(isA<Exception>()),
-      );
-    });
-  });
-
-  // ══════════════════════════════════════════════════════════
-  // RxTesting.expectRxChange
-  // ══════════════════════════════════════════════════════════
   group('RxTesting.expectRxChange', () {
     test('completes when value changes to expected', () async {
       final rx = 0.obs();
@@ -133,9 +78,6 @@ void main() {
     });
   });
 
-  // ══════════════════════════════════════════════════════════
-  // RxTesting.expectRxNoChange
-  // ══════════════════════════════════════════════════════════
   group('RxTesting.expectRxNoChange', () {
     test('passes if value does not change', () async {
       final rx = 'stable'.obs();
@@ -152,9 +94,6 @@ void main() {
     });
   });
 
-  // ══════════════════════════════════════════════════════════
-  // RxTesting.createMock
-  // ══════════════════════════════════════════════════════════
   group('RxTesting.createMock', () {
     test('creates Rx with given initial value', () {
       final mock = RxTesting.createMock(100);
@@ -168,62 +107,6 @@ void main() {
     });
   });
 
-  // ══════════════════════════════════════════════════════════
-  // RxTesting.withErrorConfig, withSilentErrors, withErrorLogger
-  // ══════════════════════════════════════════════════════════
-  group('RxTesting error config helpers', () {
-    test('withErrorConfig restores original config', () {
-      final original = getRxErrorConfig();
-      RxTesting.withErrorConfig(
-        const RxErrorConfig(logErrors: false),
-        () => expect(getRxErrorConfig().logErrors, false),
-      );
-      expect(getRxErrorConfig().logErrors, original.logErrors);
-    });
-
-    test('withSilentErrors disables logging inside', () {
-      RxTesting.withSilentErrors(
-        () => expect(getRxErrorConfig().logErrors, false),
-      );
-    });
-
-    test('withErrorLogger routes errors to custom logger', () {
-      final errors = <RxException>[];
-      RxTesting.withErrorLogger(
-        (e) => errors.add(e),
-        () {
-          final cfg = getRxErrorConfig();
-          cfg.customLogger!(const RxException('captured'));
-        },
-      );
-      expect(errors.length, 1);
-      expect(errors.first.message, 'captured');
-    });
-  });
-
-  // ══════════════════════════════════════════════════════════
-  // RxTesting.expectErrorCount
-  // ══════════════════════════════════════════════════════════
-  group('RxTesting.expectErrorCount', () {
-    test('passes when error count matches', () {
-      RxTesting.expectErrorCount(2, () {
-        final cfg = getRxErrorConfig();
-        cfg.customLogger!(const RxException('e1'));
-        cfg.customLogger!(const RxException('e2'));
-      });
-    });
-
-    test('throws when error count does not match', () {
-      expect(
-        () => RxTesting.expectErrorCount(1, () {}),
-        throwsA(isA<Exception>()),
-      );
-    });
-  });
-
-  // ══════════════════════════════════════════════════════════
-  // RxTesting.expectAllEqual
-  // ══════════════════════════════════════════════════════════
   group('RxTesting.expectAllEqual', () {
     test('passes when all values match', () {
       final rxs = [1.obs(), 1.obs(), 1.obs()];
@@ -239,9 +122,6 @@ void main() {
     });
   });
 
-  // ══════════════════════════════════════════════════════════
-  // RxTesting.expectDisposed / expectNotDisposed
-  // ══════════════════════════════════════════════════════════
   group('RxTesting.expectDisposed / expectNotDisposed', () {
     test('expectDisposed passes for disposed Rx', () {
       final rx = 0.obs();

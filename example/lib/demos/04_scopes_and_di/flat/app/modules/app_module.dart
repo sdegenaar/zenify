@@ -28,15 +28,15 @@ class AppModule extends ZenModule {
     ZenLogger.logInfo('🔧 Initializing App Module...');
 
     // Initialize API service
-    final apiService = scope.find<ApiService>()!;
+    final apiService = scope.find<ApiService>();
     await apiService.initialize();
 
     // Initialize navigation with home breadcrumb
-    final navigationService = scope.find<NavigationService>()!;
+    final navigationService = scope.find<NavigationService>();
     navigationService.pushBreadcrumb('Home', AppRoutes.home);
 
     // Pre-warm cache with common data
-    final cacheService = scope.find<CacheService>()!;
+    final cacheService = scope.find<CacheService>();
     await _preWarmCache(cacheService, apiService);
 
     ZenLogger.logInfo('✅ App Module initialized successfully');
@@ -69,9 +69,9 @@ class AppModule extends ZenModule {
     ZenLogger.logInfo('🧹 Disposing App Module...');
 
     // Cleanup services
-    final cacheService = scope.find<CacheService>();
-    final navigationService = scope.find<NavigationService>();
-    final apiService = scope.find<ApiService>();
+    final cacheService = scope.findOrNull<CacheService>();
+    final navigationService = scope.findOrNull<NavigationService>();
+    final apiService = scope.findOrNull<ApiService>();
 
     cacheService?.dispose();
     navigationService?.dispose();

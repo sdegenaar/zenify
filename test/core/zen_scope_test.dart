@@ -47,9 +47,8 @@ void main() {
       testScope.put(service);
 
       final found = testScope.find<TestService>();
-      expect(found, isNotNull);
       expect(found, same(service));
-      expect(found?.value, 'test');
+      expect(found.value, 'test');
     });
 
     test('should register and find dependencies by tag', () {
@@ -62,8 +61,8 @@ void main() {
       final found1 = testScope.find<TestService>(tag: 'tag1');
       final found2 = testScope.find<TestService>(tag: 'tag2');
 
-      expect(found1?.value, 'service1');
-      expect(found2?.value, 'service2');
+      expect(found1.value, 'service1');
+      expect(found2.value, 'service2');
     });
 
     test('should support hierarchical lookup', () {
@@ -108,7 +107,7 @@ void main() {
       expect(deleted, isTrue);
 
       // Verify it's gone
-      expect(testScope.find<TestService>(), isNull);
+      expect(testScope.findOrNull<TestService>(), isNull);
     });
 
     test('should delete dependencies by tag', () {
@@ -125,7 +124,7 @@ void main() {
       expect(deleted, isTrue);
 
       // Verify it's gone
-      expect(testScope.find<TestService>(tag: 'my-tag'), isNull);
+      expect(testScope.findOrNull<TestService>(tag: 'my-tag'), isNull);
     });
 
     test('should register lazy dependencies', () {
@@ -134,8 +133,7 @@ void main() {
 
       // Should be created on first access
       final found = testScope.find<TestService>();
-      expect(found, isNotNull);
-      expect(found?.value, 'lazy');
+      expect(found.value, 'lazy');
 
       // Should return same instance on subsequent calls
       final found2 = testScope.find<TestService>();
@@ -156,11 +154,9 @@ void main() {
       final found1 = testScope.find<TestService>();
       final found2 = testScope.find<TestService>();
 
-      expect(found1, isNotNull);
-      expect(found2, isNotNull);
       expect(found1, isNot(same(found2)));
-      expect(found1?.value, 'factory-1');
-      expect(found2?.value, 'factory-2');
+      expect(found1.value, 'factory-1');
+      expect(found2.value, 'factory-2');
     });
 
     test('should dispose child scopes when parent is disposed', () {
@@ -219,13 +215,13 @@ void main() {
       // Delete temporary (should succeed)
       final deletedTemporary = testScope.delete<TestService>(tag: 'temp');
       expect(deletedTemporary, isTrue);
-      expect(
-          testScope.find<TestService>(tag: 'temp'), isNull); // Should be gone
+      expect(testScope.findOrNull<TestService>(tag: 'temp'),
+          isNull); // Should be gone
 
       // Force delete permanent (should succeed)
       final forceDeleted = testScope.delete<TestService>(force: true);
       expect(forceDeleted, isTrue);
-      expect(testScope.find<TestService>(), isNull); // Should be gone
+      expect(testScope.findOrNull<TestService>(), isNull); // Should be gone
     });
 
     test('should handle global scope operations', () {
@@ -243,13 +239,11 @@ void main() {
       // Create child scope with root scope as parent for hierarchical lookup
       final childScope = Zen.createScope(name: 'Child', parent: Zen.rootScope);
       final foundFromChild = childScope.find<TestService>();
-      expect(foundFromChild, isNotNull);
-      expect(foundFromChild?.value, 'global');
+      expect(foundFromChild.value, 'global');
 
       // Should be findable directly from root scope
       final foundFromRoot = Zen.rootScope.find<TestService>();
-      expect(foundFromRoot, isNotNull);
-      expect(foundFromRoot?.value, 'global');
+      expect(foundFromRoot.value, 'global');
 
       // Clean up
       Zen.delete<TestService>(force: true);
@@ -299,7 +293,7 @@ void main() {
       expect(deleted, isTrue);
 
       // Verify it's gone
-      final found = testScope.find<TestService>(tag: 'delete-me');
+      final found = testScope.findOrNull<TestService>(tag: 'delete-me');
       expect(found, isNull);
     });
 
@@ -357,12 +351,12 @@ void main() {
 
       // Delete by tag
       expect(testScope.deleteByTag('tagged'), isTrue);
-      expect(testScope.find<TestService>(tag: 'tagged'), isNull);
+      expect(testScope.findOrNull<TestService>(tag: 'tagged'), isNull);
       expect(testScope.find<TestService>(), isNotNull); // Untagged still exists
 
       // Delete by type
       expect(testScope.deleteByType(TestService), isTrue);
-      expect(testScope.find<TestService>(), isNull);
+      expect(testScope.findOrNull<TestService>(), isNull);
     });
 
     test('should provide dependency metadata', () {

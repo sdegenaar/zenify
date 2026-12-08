@@ -1,4 +1,3 @@
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenify/zenify.dart';
 
@@ -19,10 +18,6 @@ void main() {
 
     test('enablePerformanceMetrics is false by default', () {
       expect(ZenConfig.enablePerformanceMetrics, false);
-    });
-
-    test('strictMode is false by default', () {
-      expect(ZenConfig.strictMode, false);
     });
   });
 
@@ -71,14 +66,14 @@ void main() {
       expect(m.containsKey('enableRxTracking'), true);
       expect(m.containsKey('verboseErrors'), true);
       expect(m.containsKey('enablePerformanceMetrics'), true);
-      expect(m.containsKey('strictMode'), true);
+      expect(m.containsKey('strictMode'), false);
     });
 
     test('map values reflect current config', () {
-      ZenConfig.strictMode = true;
+      ZenConfig.enablePerformanceMetrics = true;
       ZenConfig.verboseErrors = true;
       final m = ZenConfig.toMap();
-      expect(m['strictMode'], true);
+      expect(m['enablePerformanceMetrics'], true);
       expect(m['verboseErrors'], true);
     });
   });
@@ -87,24 +82,22 @@ void main() {
   // Environment presets
   // ══════════════════════════════════════════════════════════
   group('ZenConfig.applyEnvironment', () {
-    test('production env disables metrics and strict mode', () {
+    test('production env disables metrics and sets error log level', () {
       ZenConfig.applyEnvironment(ZenEnvironment.production);
       expect(ZenConfig.enablePerformanceMetrics, false);
-      expect(ZenConfig.strictMode, false);
       expect(ZenConfig.logLevel, ZenLogLevel.error);
     });
 
-    test('development env enables metrics and strict mode', () {
+    test('development env enables metrics and sets info log level', () {
       ZenConfig.applyEnvironment(ZenEnvironment.development);
       expect(ZenConfig.enablePerformanceMetrics, true);
-      expect(ZenConfig.strictMode, true);
       expect(ZenConfig.logLevel, ZenLogLevel.info);
     });
 
-    test('test env enables strictMode and disables metrics', () {
+    test('test env disables metrics and sets warning log level', () {
       ZenConfig.applyEnvironment(ZenEnvironment.test);
-      expect(ZenConfig.strictMode, true);
       expect(ZenConfig.enablePerformanceMetrics, false);
+      expect(ZenConfig.logLevel, ZenLogLevel.warning);
     });
 
     test('staging env enables metrics', () {
@@ -123,27 +116,23 @@ void main() {
       expect(ZenConfig.logLevel, ZenLogLevel.trace);
     });
 
-    test('productionVerbose env enables metrics without strict', () {
+    test('productionVerbose env enables metrics', () {
       ZenConfig.applyEnvironment(ZenEnvironment.productionVerbose);
       expect(ZenConfig.enablePerformanceMetrics, true);
-      expect(ZenConfig.strictMode, false);
+      expect(ZenConfig.logLevel, ZenLogLevel.warning);
     });
 
-    test('accepts String environment name', () {
-      ZenConfig.applyEnvironment('production');
-      expect(ZenConfig.logLevel, ZenLogLevel.error);
-    });
-
-    test('throws for unknown String environment', () {
+    test('ZenEnvironment.fromString parses aliases and throws on unknown', () {
+      expect(ZenEnvironment.fromString('prod'), ZenEnvironment.production);
+      expect(ZenEnvironment.fromString('prod_verbose'),
+          ZenEnvironment.productionVerbose);
+      expect(ZenEnvironment.fromString('stage'), ZenEnvironment.staging);
+      expect(ZenEnvironment.fromString('dev'), ZenEnvironment.development);
+      expect(ZenEnvironment.fromString('debug'), ZenEnvironment.debug);
+      expect(ZenEnvironment.fromString('trace'), ZenEnvironment.trace);
+      expect(ZenEnvironment.fromString('test'), ZenEnvironment.test);
       expect(
-        () => ZenConfig.applyEnvironment('unknown_env'),
-        throwsA(isA<ArgumentError>()),
-      );
-    });
-
-    test('throws for invalid type', () {
-      expect(
-        () => ZenConfig.applyEnvironment(123),
+        () => ZenEnvironment.fromString('unknown_env'),
         throwsA(isA<ArgumentError>()),
       );
     });
@@ -178,15 +167,10 @@ void main() {
       expect(ZenConfig.enablePerformanceMetrics, true);
     });
 
-    test('sets strict mode', () {
-      ZenConfig.configure(strict: true);
-      expect(ZenConfig.strictMode, true);
-    });
-
     test('null params leave existing values unchanged', () {
-      ZenConfig.configure(strict: true);
+      ZenConfig.configure(performanceTracking: true);
       ZenConfig.configure(level: ZenLogLevel.warning); // only level changes
-      expect(ZenConfig.strictMode, true); // unchanged
+      expect(ZenConfig.enablePerformanceMetrics, true); // unchanged
     });
   });
 
@@ -196,20 +180,20 @@ void main() {
   group('ZenConfig convenience shorthands', () {
     test('configureDevelopment applies development config', () {
       ZenConfig.configureDevelopment();
-      expect(ZenConfig.strictMode, true);
+      expect(ZenConfig.enablePerformanceMetrics, true);
       expect(ZenConfig.logLevel, ZenLogLevel.info);
     });
 
     test('configureProduction applies production config', () {
       ZenConfig.configureProduction();
-      expect(ZenConfig.strictMode, false);
+      expect(ZenConfig.enablePerformanceMetrics, false);
       expect(ZenConfig.logLevel, ZenLogLevel.error);
     });
 
     test('configureTest applies test config', () {
       ZenConfig.configureTest();
       expect(ZenConfig.enablePerformanceMetrics, false);
-      expect(ZenConfig.strictMode, true);
+      expect(ZenConfig.logLevel, ZenLogLevel.warning);
     });
   });
 
@@ -217,12 +201,6 @@ void main() {
   // reset()
   // ══════════════════════════════════════════════════════════
   group('ZenConfig.reset', () {
-    test('reset restores strictMode to false', () {
-      ZenConfig.strictMode = true;
-      ZenConfig.reset();
-      expect(ZenConfig.strictMode, false);
-    });
-
     test('reset restores enablePerformanceMetrics to false', () {
       ZenConfig.enablePerformanceMetrics = true;
       ZenConfig.reset();

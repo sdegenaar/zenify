@@ -17,7 +17,6 @@ enum ZenEnvironment {
   /// - Log Level: error
   /// - Rx Tracking: disabled
   /// - Performance Tracking: disabled
-  /// - Strict Mode: disabled
   /// - Route/Navigation Logging: disabled
   production('production'),
 
@@ -29,7 +28,6 @@ enum ZenEnvironment {
   /// - Log Level: warning
   /// - Rx Tracking: disabled
   /// - Performance Tracking: enabled
-  /// - Strict Mode: disabled
   /// - Route/Navigation Logging: disabled
   productionVerbose('production_verbose'),
 
@@ -41,7 +39,6 @@ enum ZenEnvironment {
   /// - Log Level: warning
   /// - Rx Tracking: disabled
   /// - Performance Tracking: enabled
-  /// - Strict Mode: disabled
   /// - Route/Navigation Logging: disabled
   staging('staging'),
 
@@ -53,11 +50,10 @@ enum ZenEnvironment {
   /// - Log Level: info
   /// - Rx Tracking: disabled (enable manually if needed)
   /// - Performance Tracking: enabled
-  /// - Strict Mode: enabled
   /// - Route/Navigation Logging: enabled
   development('development'),
 
-  /// Debug environment - very detailed logging with strict mode
+  /// Debug environment - very detailed logging
   ///
   /// Recommended for: Debugging specific issues, troubleshooting
   ///
@@ -65,7 +61,6 @@ enum ZenEnvironment {
   /// - Log Level: debug
   /// - Rx Tracking: disabled (enable manually if needed)
   /// - Performance Tracking: enabled
-  /// - Strict Mode: enabled
   /// - Route/Navigation Logging: enabled
   debug('debug'),
 
@@ -79,7 +74,6 @@ enum ZenEnvironment {
   /// - Log Level: trace
   /// - Rx Tracking: enabled
   /// - Performance Tracking: enabled
-  /// - Strict Mode: enabled
   /// - Route/Navigation Logging: enabled
   trace('trace'),
 
@@ -91,8 +85,6 @@ enum ZenEnvironment {
   /// - Log Level: warning
   /// - Rx Tracking: disabled
   /// - Performance Tracking: disabled
-  /// - Auto Dispose: disabled (for test stability)
-  /// - Strict Mode: enabled
   /// - Route/Navigation Logging: disabled
   test('test');
 

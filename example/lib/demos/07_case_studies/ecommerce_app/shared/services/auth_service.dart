@@ -1,11 +1,16 @@
+import 'package:flutter/widgets.dart';
 import 'package:zenify/zenify.dart';
 import '../models/user_model.dart';
 
 /// Service for managing authentication in the e-commerce app
 class AuthService {
-  /// Static accessor for convenient access from anywhere
-  /// Usage: AuthService.to.login(email, password)
-  static AuthService get to => Zen.find<AuthService>();
+  /// Scoped accessor safe for [ZenRootScope] container-isolated apps.
+  ///
+  /// Usage inside widgets: `AuthService.of(context).login(email, password)`
+  /// Inside controllers, prefer constructor injection or
+  /// `container.find<AuthService>()`.
+  static AuthService of(BuildContext context) =>
+      context.findInScope<AuthService>();
 
   // Observable current user
   final currentUser = Rx<User?>(null);

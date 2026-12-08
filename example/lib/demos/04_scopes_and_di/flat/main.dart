@@ -8,20 +8,14 @@ import 'app/modules/app_module.dart';
 import 'app/routes/app_routes.dart';
 import 'app/services/navigation_service.dart';
 
-Future<void> main() async {
-  // Initialize Flutter binding
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Initialize Zenify with DevTools support
-  // To use the visual DevTools extension, add zenify_devtools_extension as a dev dependency
-  await Zen.init(registerDevTools: true);
 
   ZenConfig.configure(
     level: kDebugMode ? ZenLogLevel.info : ZenLogLevel.warning,
     performanceTracking: kDebugMode,
   );
 
-  // Set up logger
   ZenLogger.init(
     logHandler: (message, level) {
       if (kDebugMode) {
@@ -33,13 +27,15 @@ Future<void> main() async {
     },
   );
 
-  // Register the app module which contains shared services
-  await Zen.registerModules([
-    AppModule(), // Global module containing shared services
-  ]);
-
-  // Run the app
-  runApp(const FlatScopesApp());
+  // Bootstrap an isolated ZenContainer via ZenRootScope (with DevTools support)
+  runApp(
+    ZenRootScope(
+      name: 'FlatScopesDemo',
+      registerDevTools: true,
+      modules: [AppModule()],
+      child: const FlatScopesApp(),
+    ),
+  );
 }
 
 /// Main application widget

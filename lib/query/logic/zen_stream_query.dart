@@ -1,10 +1,9 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import '../../controllers/zen_controller.dart';
+import '../../core/zen_container.dart';
 import '../../core/zen_logger.dart';
 import '../../core/zen_scope.dart';
-import '../../di/zen_lifecycle.dart';
-import '../../di/zen_di.dart';
 import '../../reactive/core/rx_value.dart';
 import '../../workers/zen_workers.dart';
 import '../query.dart';
@@ -22,6 +21,10 @@ class ZenStreamQuery<T> extends ZenController {
 
   /// Optional scope - if provided, stream query will be tied to this scope.
   final ZenScope? scope;
+
+  /// The [ZenContainer] owning this stream query's cache and lifecycle hooks.
+  @override
+  final ZenContainer container;
 
   /// Whether to automatically dispose when scope disposes.
   final bool autoDispose;
@@ -57,10 +60,24 @@ class ZenStreamQuery<T> extends ZenController {
   @override
   bool get isDisposed => _isDisposed;
 
+  static ZenContainer _resolveContainer(
+    ZenContainer? container,
+    ZenScope? scope,
+  ) =>
+      container ??
+      scope?.container ??
+      ZenController.currentParentController?.container ??
+      ZenContainer.global;
+
   /// Resolve configuration using QueryClient pattern
-  static ZenQueryConfig<T> _resolveConfig<T>(ZenQueryConfig? instanceConfig) {
+  static ZenQueryConfig<T> _resolveConfig<T>(
+    ZenQueryConfig? instanceConfig,
+    ZenScope? scope,
+    ZenContainer container,
+  ) {
     try {
-      final client = Zen.findOrNull<ZenQueryClient>();
+      final client = scope?.findOrNull<ZenQueryClient>() ??
+          container.findOrNull<ZenQueryClient>();
       if (client != null) {
         return client.resolveQueryConfig<T>(instanceConfig);
       }
@@ -71,7 +88,7 @@ class ZenStreamQuery<T> extends ZenController {
     if (instanceConfig == null) {
       return ZenQueryConfig.defaults.cast<T>();
     }
-    return ZenQueryConfig.defaults.merge(instanceConfig).cast<T>();
+    return ZenQueryConfig.defaults.cast<T>().merge(instanceConfig.cast<T>());
   }
 
   ZenStreamQuery({
@@ -80,11 +97,17 @@ class ZenStreamQuery<T> extends ZenController {
     ZenQueryConfig? config,
     T? initialData,
     this.scope,
+    ZenContainer? container,
     this.autoDispose = true,
     bool autoSubscribe = true,
     List<String>? tags,
-  })  : queryKey = QueryKey.normalize(queryKey),
-        config = _resolveConfig<T>(config),
+  })  : container = _resolveContainer(container, scope),
+        queryKey = QueryKey.normalize(queryKey),
+        config = _resolveConfig<T>(
+          config,
+          scope,
+          _resolveContainer(container, scope),
+        ),
         tags = List.unmodifiable(tags ?? const []),
         data = Rx<T?>(initialData) {
     // AUTOMATIC CHILD CONTROLLER TRACKING
@@ -103,11 +126,13 @@ class ZenStreamQuery<T> extends ZenController {
     if (scope != null) {
       _registerInScope();
     } else {
-      ZenQueryCache.instance.registerStream(this);
+      this.container.queryCache.registerStream(this);
     }
 
     if (initialData != null) {
-      ZenQueryCache.instance
+      this
+          .container
+          .queryCache
           .updateStreamCache(cacheKey, initialData, _lastEventTime!);
     }
 
@@ -115,7 +140,10 @@ class ZenStreamQuery<T> extends ZenController {
       subscribe();
     }
 
-    ZenLifecycleManager.instance.addLifecycleListener(_handleLifecycleChange);
+    this
+        .container
+        .lifecycleManager
+        .addLifecycleListener(_handleLifecycleChange);
   }
 
   void _initReactiveProperties() {
@@ -127,7 +155,7 @@ class ZenStreamQuery<T> extends ZenController {
   }
 
   void _registerInScope() {
-    ZenQueryCache.instance.registerScopedStream(this, cacheKey, scope!.id);
+    container.queryCache.registerScopedStream(this, cacheKey, scope!.id);
     if (autoDispose) {
       scope!.registerDisposer(() {
         if (!_isDisposed) {
@@ -154,7 +182,7 @@ class ZenStreamQuery<T> extends ZenController {
           data.value = event;
           status.value = ZenQueryStatus.success;
           error.value = null;
-          ZenQueryCache.instance
+          container.queryCache
               .updateStreamCache(cacheKey, event, _lastEventTime!);
         },
         onError: (err, stack) {
@@ -162,12 +190,14 @@ class ZenStreamQuery<T> extends ZenController {
           error.value = err;
           status.value = ZenQueryStatus.error;
           ZenLogger.logError('Stream error [$queryKey]', err, stack);
+          container.notifyStreamQueryError(this, err, stack);
         },
       );
     } catch (e, s) {
       if (!_isDisposed) {
         error.value = e;
         status.value = ZenQueryStatus.error;
+        container.notifyStreamQueryError(this, e, s);
       }
       ZenLogger.logError('Failed to subscribe to stream [$queryKey]', e, s);
     }
@@ -247,8 +277,7 @@ class ZenStreamQuery<T> extends ZenController {
     data.value = newData;
     status.value = ZenQueryStatus.success;
     error.value = null;
-    ZenQueryCache.instance
-        .updateStreamCache(cacheKey, newData, _lastEventTime!);
+    container.queryCache.updateStreamCache(cacheKey, newData, _lastEventTime!);
   }
 
   @override
@@ -256,9 +285,8 @@ class ZenStreamQuery<T> extends ZenController {
     if (_isDisposed) return;
     _isDisposed = true;
 
-    ZenLifecycleManager.instance
-        .removeLifecycleListener(_handleLifecycleChange);
-    ZenQueryCache.instance.unregisterStream(cacheKey);
+    container.lifecycleManager.removeLifecycleListener(_handleLifecycleChange);
+    container.queryCache.unregisterStream(cacheKey);
 
     unsubscribe();
     _statusWorker?.dispose();

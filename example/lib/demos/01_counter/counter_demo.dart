@@ -60,10 +60,13 @@ class CounterController extends ZenController {
 // App bootstrap
 // ─────────────────────────────────────────────────────────────────────────────
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await Zen.init();
-  runApp(const CounterApp());
+void main() {
+  runApp(
+    const ZenRootScope(
+      name: 'CounterDemo',
+      child: CounterApp(),
+    ),
+  );
 }
 
 class CounterApp extends StatelessWidget {

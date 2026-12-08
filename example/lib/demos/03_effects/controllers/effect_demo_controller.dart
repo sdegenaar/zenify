@@ -16,8 +16,8 @@ class EffectDemoController extends ZenController {
   void onInit() {
     super.onInit();
 
-    // Now it's safe to access the service - module is fully initialized
-    _demoService = Zen.find<DemoService>();
+    // Now it's safe to access the service from this controller's ZenContainer
+    _demoService = container.find<DemoService>();
 
     ZenLogger.logDebug('EffectDemoController initialized');
   }

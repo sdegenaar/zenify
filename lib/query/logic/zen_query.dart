@@ -6,10 +6,10 @@ import 'package:zenify/query/core/zen_cancel_token.dart';
 import 'package:zenify/workers/zen_workers.dart';
 
 import '../../controllers/zen_controller.dart';
+import '../../core/zen_container.dart';
 import '../../core/zen_logger.dart';
 import '../../core/zen_scope.dart';
 import '../../reactive/core/rx_value.dart';
-import '../../di/zen_di.dart';
 import '../core/zen_query_cache.dart';
 import '../core/zen_query_config.dart';
 import '../core/zen_query_client.dart';
@@ -48,6 +48,13 @@ class ZenQuery<T> extends ZenController {
 
   /// Optional scope - if provided, query will be tied to this scope
   final ZenScope? scope;
+
+  /// The [ZenContainer] owning this query's cache, counters, and defaults.
+  @override
+  final ZenContainer container;
+
+  /// Convenience accessor for this query's owning [ZenQueryCache].
+  ZenQueryCache get _cache => container.queryCache;
 
   /// Whether to automatically dispose when scope disposes
   final bool autoDispose;
@@ -149,12 +156,26 @@ class ZenQuery<T> extends ZenController {
   /// Current cancellation token for the active request
   ZenCancelToken? _currentCancelToken;
 
+  static ZenContainer _resolveContainer(
+    ZenContainer? container,
+    ZenScope? scope,
+  ) =>
+      container ??
+      scope?.container ??
+      ZenController.currentParentController?.container ??
+      ZenContainer.global;
+
   /// Resolve configuration using QueryClient pattern
-  /// Priority: QueryClient defaults -> instance config
-  static ZenQueryConfig<T> _resolveConfig<T>(ZenQueryConfig? instanceConfig) {
+  /// Priority: Scope/Container QueryClient defaults -> instance config
+  static ZenQueryConfig<T> _resolveConfig<T>(
+    ZenQueryConfig? instanceConfig,
+    ZenScope? scope,
+    ZenContainer container,
+  ) {
     try {
-      // Try to get QueryClient from DI
-      final client = Zen.findOrNull<ZenQueryClient>();
+      // Try to get QueryClient from scope or owning container DI
+      final client = scope?.findOrNull<ZenQueryClient>() ??
+          container.findOrNull<ZenQueryClient>();
       if (client != null) {
         return client.resolveQueryConfig<T>(instanceConfig);
       }
@@ -166,7 +187,7 @@ class ZenQuery<T> extends ZenController {
     if (instanceConfig == null) {
       return ZenQueryConfig.defaults.cast<T>();
     }
-    return ZenQueryConfig.defaults.merge(instanceConfig).cast<T>();
+    return ZenQueryConfig.defaults.cast<T>().merge(instanceConfig.cast<T>());
   }
 
   ZenQuery({
@@ -175,12 +196,18 @@ class ZenQuery<T> extends ZenController {
     ZenQueryConfig? config,
     this.initialData,
     this.scope,
+    ZenContainer? container,
     this.autoDispose = true,
     bool registerInCache = true,
     bool enabled = true,
     List<String>? tags,
-  })  : queryKey = QueryKey.normalize(queryKey),
-        config = _resolveConfig<T>(config),
+  })  : container = _resolveContainer(container, scope),
+        queryKey = QueryKey.normalize(queryKey),
+        config = _resolveConfig<T>(
+          config,
+          scope,
+          _resolveContainer(container, scope),
+        ),
         _registerInCache = registerInCache,
         tags = List.unmodifiable(tags ?? const []),
         enabled = RxBool(enabled) {
@@ -210,7 +237,7 @@ class ZenQuery<T> extends ZenController {
       if (scope != null) {
         _registerInScope();
       } else {
-        ZenQueryCache.instance.register(this);
+        _cache.register(this);
       }
     }
 
@@ -235,7 +262,7 @@ class ZenQuery<T> extends ZenController {
     if (scope == null) return;
 
     final scopedKey = cacheKey;
-    ZenQueryCache.instance.registerScoped(this, scopedKey, scope!.id);
+    _cache.registerScoped(this, scopedKey, scope!.id);
 
     if (autoDispose) {
       scope!.registerDisposer(() {
@@ -264,8 +291,8 @@ class ZenQuery<T> extends ZenController {
 
     // 2. Check Offline Status (Automatic Pause) (Priority 2)
     // If we are offline and mode is NOT 'always', we pause.
-    final shouldPauseForNetwork = config.networkMode != NetworkMode.always &&
-        !ZenQueryCache.instance.isOnline;
+    final shouldPauseForNetwork =
+        config.networkMode != NetworkMode.always && !_cache.isOnline;
 
     if (shouldPauseForNetwork) {
       if (config.networkMode == NetworkMode.offlineFirst &&
@@ -312,13 +339,13 @@ class ZenQuery<T> extends ZenController {
     }
   }
 
-  /// Number of currently running query fetches globally.
-  static final RxInt activeFetches = RxInt(0);
+  /// Number of currently running query fetches globally ([ZenContainer.global]).
+  static RxInt get activeFetches => ZenContainer.global.activeFetches;
 
-  /// Returns true if ANY query is currently fetching.
+  /// Returns true if ANY query in [ZenContainer.global] is currently fetching.
   ///
   /// Reactive: You can use this inside a `ZenObserver` to show a global loading indicator.
-  static bool get anyFetching => activeFetches.value > 0;
+  static bool get anyFetching => ZenContainer.global.isFetching;
 
   /// Perform the actual fetch with retry logic.
   /// Intended to be overridden by subclasses like ZenInfiniteQuery.
@@ -327,11 +354,11 @@ class ZenQuery<T> extends ZenController {
     // Cancel previous pending request if any
     _cancelPendingRequest();
 
-    activeFetches.value++;
+    container.activeFetches.value++;
     try {
       return await _fetchWithRetry();
     } finally {
-      activeFetches.value--;
+      container.decrementActiveFetches();
     }
   }
 
@@ -392,7 +419,7 @@ class ZenQuery<T> extends ZenController {
 
         // Cache the result if caching is enabled
         if (_registerInCache) {
-          ZenQueryCache.instance.updateCache(cacheKey, result, _lastFetchTime!);
+          _cache.updateCache(cacheKey, result, _lastFetchTime!);
         }
 
         return result;
@@ -445,7 +472,7 @@ class ZenQuery<T> extends ZenController {
         }
 
         // No more retries, check if we should pause for reconnect instead of erroring
-        if (config.retryWhenOnline && !ZenQueryCache.instance.isOnline) {
+        if (config.retryWhenOnline && !_cache.isOnline) {
           ZenLogger.logDebug(
             'Query $queryKey: retries exhausted offline — entering paused state '
             '(will retry automatically when back online).',
@@ -454,7 +481,7 @@ class ZenQuery<T> extends ZenController {
           fetchStatus.value = ZenQueryFetchStatus.paused;
           update();
           // Register for automatic retry when connectivity returns
-          ZenQueryCache.instance.registerRetryWhenOnline(this);
+          _cache.registerRetryWhenOnline(this);
           if (hasData) return data.value!;
           throw const ZenOfflineException(
             'Query paused — will retry automatically when back online.',
@@ -468,6 +495,7 @@ class ZenQuery<T> extends ZenController {
         _isLoadingNotifier?.value = false;
         fetchStatus.value = ZenQueryFetchStatus.idle;
         update();
+        container.notifyQueryError(this, e, s);
 
         rethrow;
       } finally {
@@ -641,7 +669,7 @@ class ZenQuery<T> extends ZenController {
     // If this query was queued for a retry-when-online cycle, a manual
     // resume means the caller is taking ownership of the next fetch.
     // Remove it from the queue so the drain doesn't fire a redundant request.
-    ZenQueryCache.instance.unregisterRetryWhenOnline(this);
+    _cache.unregisterRetryWhenOnline(this);
 
     if (fetchStatus.value == ZenQueryFetchStatus.paused) {
       fetchStatus.value = ZenQueryFetchStatus.idle;
@@ -734,7 +762,7 @@ class ZenQuery<T> extends ZenController {
         interval != null &&
         interval > Duration.zero) {
       // Don't create timers in test mode to avoid pending timer errors
-      if (!ZenQueryCache.instance.useRealTimers) {
+      if (!_cache.useRealTimers) {
         return;
       }
 
@@ -766,12 +794,12 @@ class ZenQuery<T> extends ZenController {
   Future<void> _initData() async {
     // 1. Check memory cache (sync) and fall through to Step 3 for SWR refetch check
     if (_registerInCache && data.value == null) {
-      final cachedData = ZenQueryCache.instance.getCachedData<T>(cacheKey);
+      final cachedData = _cache.getCachedData<T>(cacheKey);
       if (cachedData != null) {
         data.value = cachedData;
         status.value = ZenQueryStatus.success;
         isPlaceholderData.value = false;
-        _lastFetchTime = ZenQueryCache.instance.getTimestamp(cacheKey);
+        _lastFetchTime = _cache.getTimestamp(cacheKey);
       }
     }
 
@@ -788,7 +816,7 @@ class ZenQuery<T> extends ZenController {
     // 2. Try Hydration (async) if no data
     if (config.persist && data.value == null) {
       try {
-        final hydratedData = await ZenQueryCache.instance.hydrate<T>(
+        final hydratedData = await _cache.hydrate<T>(
           cacheKey,
           config,
         );
@@ -797,7 +825,7 @@ class ZenQuery<T> extends ZenController {
           data.value = ZenUtils.shareStructure(data.value, hydratedData);
           status.value = ZenQueryStatus.success;
           isPlaceholderData.value = false;
-          _lastFetchTime = ZenQueryCache.instance.getTimestamp(cacheKey);
+          _lastFetchTime = _cache.getTimestamp(cacheKey);
           // If we found hydrated data, we might still want to fetch if stale,
           // but we shouldn't overwrite it with placeholder data.
         }
@@ -837,11 +865,11 @@ class ZenQuery<T> extends ZenController {
     _cancelPendingRequest();
 
     // Unregister from the retry-when-online queue (prevents dangling references)
-    ZenQueryCache.instance.unregisterRetryWhenOnline(this);
+    _cache.unregisterRetryWhenOnline(this);
 
     // Unregister based on how it was registered
     if (_registerInCache) {
-      ZenQueryCache.instance.unregister(cacheKey);
+      _cache.unregister(cacheKey);
     }
 
     // Dispose notifiers
@@ -888,6 +916,7 @@ class _SelectedZenQuery<T, R> extends ZenQuery<R> {
             persist: false,
           ),
           scope: source.scope,
+          container: source.container,
           autoDispose: source.autoDispose,
           registerInCache: false,
           enabled: source.enabled.value,

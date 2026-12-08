@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'package:zenify/query/core/query_key.dart';
 import 'package:zenify/query/core/zen_storage.dart';
 
+import '../../core/zen_container.dart';
 import '../../core/zen_logger.dart';
-import '../../di/zen_lifecycle.dart';
 import '../logic/zen_query.dart';
 import '../logic/zen_stream_query.dart';
 import 'zen_query_config.dart';
@@ -42,17 +42,23 @@ class _CacheEntry<T> {
 /// - Query coordination
 /// - Smart refetching (Focus/Reconnect)
 class ZenQueryCache {
-  ZenQueryCache._() {
+  final ZenContainer? _container;
+
+  ZenContainer get _owner => _container ?? ZenContainer.global;
+
+  /// Creates a [ZenQueryCache] scoped to [container] (defaults to [ZenContainer.global]).
+  ZenQueryCache({ZenContainer? container}) : _container = container {
     ensureLifecycleObserver();
   }
 
-  /// Ensures this cache is subscribed to [ZenLifecycleManager] app lifecycle events.
-  /// Called during construction and re-called by [Zen.init] after [Zen.reset].
+  /// Ensures this cache is subscribed to its container's `ZenLifecycleManager`
+  /// app lifecycle events.
   void ensureLifecycleObserver() {
-    ZenLifecycleManager.instance.addLifecycleListener(_onLifecycleChanged);
+    _owner.lifecycleManager.addLifecycleListener(_onLifecycleChanged);
   }
 
-  static final ZenQueryCache instance = ZenQueryCache._();
+  /// Global query cache facade backed by [ZenContainer.global].
+  static ZenQueryCache get instance => ZenContainer.global.queryCache;
 
   // Map of query key to query instance
   final Map<String, ZenQuery> _queries = {};
@@ -631,9 +637,13 @@ class ZenQueryCache {
       return getCachedData<T>(normalizedKey);
     }
 
-    ZenQuery.activeFetches.value++;
+    _owner.activeFetches.value++;
     try {
       final data = await deduplicateFetch(normalizedKey, fetcher);
+
+      if (_owner.isDisposed) {
+        return data;
+      }
 
       // Determine cache time
       final query = _queries[normalizedKey];
@@ -647,7 +657,7 @@ class ZenQueryCache {
       ZenLogger.logWarning('Prefetch failed for $normalizedKey: $e');
       return null;
     } finally {
-      ZenQuery.activeFetches.value--;
+      _owner.decrementActiveFetches();
     }
   }
 
@@ -687,7 +697,7 @@ class ZenQueryCache {
           .any((q) => predicate(q) && q.isFetching);
     }
 
-    return ZenQuery.anyFetching;
+    return _owner.isFetching;
   }
 
   /// Returns the count of queries currently fetching (optionally filtered by [filter], [queryKey], [tag], or [predicate]).
@@ -721,7 +731,7 @@ class ZenQueryCache {
           .length;
     }
 
-    return ZenQuery.activeFetches.value;
+    return _owner.activeFetches.value;
   }
 
   bool _isDataFresh(String key, Duration? overrideStaleTime) {

@@ -320,7 +320,7 @@ Future<void> _testModuleRegistration() async {
 
   // Use registered controllers briefly
   for (int i = 0; i < modules.length; i++) {
-    final controller = scope.find<TestController>();
+    final controller = scope.findOrNull<TestController>();
     if (controller != null) {
       controller.increment();
       controller.updateMessage('test');

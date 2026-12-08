@@ -1,6 +1,6 @@
 // lib/core/zen_module.dart
+import 'zen_container.dart';
 import 'zen_exception.dart';
-import 'zen_logger.dart';
 import 'zen_scope.dart';
 
 /// Abstract class for organizing related dependencies into modules
@@ -31,10 +31,11 @@ abstract class ZenModule {
   String toString() => 'ZenModule($name)';
 }
 
-/// Clean module registry - fail-fast approach
+/// Module dependency resolution and registry facade.
+///
+/// Per-container module tracking lives on [ZenContainer]; static registry
+/// methods delegate to the target scope's container or [ZenContainer.global].
 class ZenModuleRegistry {
-  static final Map<String, ZenModule> _modules = {};
-
   /// Collect transitive dependencies, validate for cycles, and return modules
   /// in topological load order (dependencies before dependents).
   ///
@@ -47,58 +48,26 @@ class ZenModuleRegistry {
     return _calculateLoadOrder(allModules);
   }
 
-  /// Register and load modules with dependency resolution
-  ///
-  /// Validates upfront, then loads in correct order.
-  /// Throws immediately on any error - no complex rollback.
+  /// Register and load modules with dependency resolution into [scope]'s container.
   static Future<void> registerModules(
     List<ZenModule> modules,
     ZenScope scope,
-  ) async {
-    if (modules.isEmpty) return;
+  ) =>
+      scope.container.registerModules(modules, scope: scope);
 
-    final loadOrder = resolveDependencyOrder(modules);
+  /// Check if a module is registered in [ZenContainer.global].
+  static bool hasModule(String name) => ZenContainer.global.hasModule(name);
 
-    ZenLogger.logInfo(
-        'Loading ${loadOrder.length} modules: ${loadOrder.map((m) => m.name).join(' → ')}');
+  /// Get registered module by name from [ZenContainer.global].
+  static ZenModule? getModule(String name) =>
+      ZenContainer.global.getModule(name);
 
-    // Load modules in dependency order
-    for (final module in loadOrder) {
-      // Skip if already loaded
-      if (_modules.containsKey(module.name)) {
-        ZenLogger.logDebug('⏭️  Skipped (already loaded): ${module.name}');
-        continue;
-      }
+  /// Get all registered modules from [ZenContainer.global].
+  static Map<String, ZenModule> getAllModules() =>
+      ZenContainer.global.getAllModules();
 
-      // Register dependencies
-      module.register(scope);
-
-      // Initialize
-      await module.onInit(scope);
-
-      // Mark as loaded
-      _modules[module.name] = module;
-
-      ZenLogger.logInfo('✅ Loaded: ${module.name}');
-    }
-
-    ZenLogger.logInfo('✅ All ${loadOrder.length} modules loaded successfully');
-  }
-
-  /// Check if a module is registered
-  static bool hasModule(String name) => _modules.containsKey(name);
-
-  /// Get registered module by name
-  static ZenModule? getModule(String name) => _modules[name];
-
-  /// Get all registered modules
-  static Map<String, ZenModule> getAllModules() => Map.unmodifiable(_modules);
-
-  /// Clear all modules (for testing)
-  static void clear() {
-    _modules.clear();
-    ZenLogger.logInfo('Cleared module registry');
-  }
+  /// Clear all modules in [ZenContainer.global] (for testing).
+  static void clear() => ZenContainer.global.clearModules();
 
   // =============================================
   // INTERNAL HELPER METHODS

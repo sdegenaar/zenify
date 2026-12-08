@@ -114,7 +114,7 @@ void main() {
       expect(foundService, same(service));
 
       // Create controller in child scope
-      final controller = DependentController(foundService!);
+      final controller = DependentController(foundService);
       childScope.put<DependentController>(controller);
 
       // Verify controller can use the service
@@ -169,8 +169,8 @@ void main() {
       expect(foundService2, same(service2));
 
       // Create controllers with different service dependencies
-      final controller1 = DependentController(foundService1!);
-      final controller2 = DependentController(foundService2!);
+      final controller1 = DependentController(foundService1);
+      final controller2 = DependentController(foundService2);
 
       testScope.put<DependentController>(controller1, tag: 'controller1');
       testScope.put<DependentController>(controller2, tag: 'controller2');
@@ -181,8 +181,8 @@ void main() {
       final retrievedController2 =
           testScope.find<DependentController>(tag: 'controller2');
 
-      expect(retrievedController1!.service, same(service1));
-      expect(retrievedController2!.service, same(service2));
+      expect(retrievedController1.service, same(service1));
+      expect(retrievedController2.service, same(service2));
 
       // Test service interactions
       retrievedController1.callServiceMethod();
@@ -218,8 +218,8 @@ void main() {
 
       expect(foundA, same(controllerA));
       expect(foundB, same(controllerB));
-      expect(foundA!.controllerB, same(controllerB));
-      expect(foundB!.controllerA, same(controllerA));
+      expect(foundA.controllerB, same(controllerB));
+      expect(foundB.controllerA, same(controllerA));
 
       // Clean up the test scope
       testScope.dispose();
@@ -290,7 +290,7 @@ void main() {
       bool controllerFactoryCalled = false;
       testScope.putLazy<DependentController>(() {
         controllerFactoryCalled = true;
-        return DependentController(service!);
+        return DependentController(service);
       });
 
       expect(controllerFactoryCalled, false);
@@ -299,7 +299,7 @@ void main() {
       final controller = testScope.find<DependentController>();
       expect(controller, isA<DependentController>());
       expect(controllerFactoryCalled, true);
-      expect(controller!.service, same(service));
+      expect(controller.service, same(service));
 
       // Controller should return same instance
       expect(testScope.find<DependentController>(), same(controller));
@@ -356,7 +356,7 @@ void main() {
       final deleted = testScope.delete<DependentController>();
       expect(deleted, true);
       expect(controller.isDisposed, true);
-      expect(testScope.find<DependentController>(), isNull);
+      expect(testScope.findOrNull<DependentController>(), isNull);
 
       // Service should still exist
       expect(testScope.find<MockService>(), same(service));
@@ -390,7 +390,7 @@ void main() {
       // Force delete permanent service
       final forceDeleted = testScope.delete<MockService>(force: true);
       expect(forceDeleted, true);
-      expect(testScope.find<MockService>(), isNull);
+      expect(testScope.findOrNull<MockService>(), isNull);
 
       // Clean up the test scope
       testScope.dispose();

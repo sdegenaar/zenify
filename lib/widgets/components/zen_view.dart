@@ -112,7 +112,7 @@ class _ZenViewElement<T extends ZenController> extends ComponentElement {
   T _resolveFromTree(ZenView<T> zenWidget) {
     final scope = mounted ? zenScope : null;
     if (scope != null) {
-      final found = scope.find<T>(tag: zenWidget.tag);
+      final found = scope.findOrNull<T>(tag: zenWidget.tag);
       if (found != null) return found;
     }
 
@@ -148,7 +148,7 @@ extension ZenViewContextExtensions on BuildContext {
     // Scope-based lookup — pure widget-tree resolution, fully isolated.
     final scope = mounted ? zenScope : null;
     if (scope != null) {
-      final found = scope.find<T>(tag: tag);
+      final found = scope.findOrNull<T>(tag: tag);
       if (found != null) return found;
     }
 

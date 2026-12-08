@@ -73,10 +73,10 @@ class HomeController extends ZenController with ZenTickerProvider {
   }
 
   void _initializeServicesFromHierarchy() {
-    // Services are automatically available via hierarchical scoping
-    _apiService = Zen.find<ApiService>();
-    _cacheService = Zen.find<CacheService>();
-    _navigationService = Zen.find<NavigationService>();
+    // Services are automatically available via this controller's ZenContainer
+    _apiService = container.find<ApiService>();
+    _cacheService = container.find<CacheService>();
+    _navigationService = container.find<NavigationService>();
 
     ZenLogger.logInfo(
         '✅ All services inherited from parent scope successfully');
@@ -116,8 +116,9 @@ class HomeController extends ZenController with ZenTickerProvider {
   void _updateHierarchyStats() {
     if (isDisposed) return;
 
-    // V2: locate this controller's scope via ZenDebug (Zen.currentScope removed)
-    final controllerScope = ZenDebug.findScopeContaining(this);
+    // Locate this controller's scope inside its owning ZenContainer
+    final controllerScope =
+        ZenDebug.findScopeContaining(this, container: container);
 
     // Calculate hierarchy depth
     int depth = 0;
