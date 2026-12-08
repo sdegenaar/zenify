@@ -11,8 +11,8 @@ class CartModule extends ZenModule {
   @override
   void register(ZenScope scope) {
     // Find services from the parent scope
-    final cartService = Zen.find<CartService>();
-    final productService = Zen.find<ProductService>();
+    final cartService = scope.find<CartService>();
+    final productService = scope.find<ProductService>();
 
     // Register controllers for this module
     scope.putLazy<CartController>(

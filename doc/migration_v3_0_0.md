@@ -162,3 +162,18 @@ ZenSelector<UserState, String>(
   builder: (context, name) => Text(name),
 )
 ```
+
+---
+
+### 2.5 Common Pitfalls When Migrating an App to `ZenRootScope`
+
+When replacing `Zen.init()` with `ZenRootScope`, dependencies live in that widget's `ZenContainer` — **not** `ZenContainer.global`. Check these six spots:
+
+| Pitfall in `ZenRootScope` apps | Idiomatic `v3.0.0` replacement |
+|---|---|
+| `static CartService get to => Zen.find<CartService>();` throws `ZenDependencyNotFoundException` because `.to` reads `ZenContainer.global` | Expose `static CartService of(BuildContext context) => context.findInScope<CartService>();` for widgets, and inject or call `container.find<CartService>()` in controllers |
+| Eager controller field `final svc = Zen.find<Svc>();` runs in the constructor before `attachContainer` | Prefer constructor injection (`scope.find<Svc>()` in a module), or use `late final svc = container.find<Svc>();` |
+| `ZenProvider.create(create: () => MyCtrl(Zen.find<Svc>()))` (or using an outer `context` above `ZenRoute`) | Use `ZenProvider.scoped<MyCtrl>(create: (scope) => MyCtrl(scope.find<Svc>()), child: ...)` so `scope` sees enclosing `ZenRoute` modules and `ZenOverride`s |
+| Constructing `ZenQuery(...)` / `ZenMutation.listPut(...)` inside a late callback (e.g. `ever(...)` after `onInit()` returns) falls back to `ZenContainer.global` | Use controller helpers `query(...)`, `infiniteQuery(...)`, `streamQuery(...)`, `mutation(...)`, `listPutMutation(...)`, `listSetMutation(...)`, `listRemoveMutation(...)` |
+| `ZenDebug.allScopes` / `ZenDebug.findScopeContaining(this)` inspect `ZenContainer.global` by default | Pass the active container: `ZenDebug.allScopesFor(context.zenContainerRequired)` and `ZenDebug.findScopeContaining(this, container: container)` |
+| Updating widget state synchronously inside `ZenContainerObserver.onScopeCreated` / `onDependencyRegistered` during another widget's build phase | Defer UI updates with `WidgetsBinding.instance.addPostFrameCallback` when `SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks` |

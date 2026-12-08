@@ -30,8 +30,11 @@ class DebugDialog extends StatelessWidget {
         data['currentScopeName'] = 'None (not in scope)';
       }
 
-      // Get all scopes (from root hierarchy)
-      final allScopes = ZenDebug.allScopes;
+      // Get all scopes from the nearest ZenContainer (falls back to global)
+      final activeContainer = context.zenContainer;
+      final allScopes = activeContainer != null
+          ? ZenDebug.allScopesFor(activeContainer)
+          : ZenDebug.allScopes;
       data['totalScopes'] = allScopes.length;
       data['activeScopes'] = allScopes.where((s) => !s.isDisposed).length;
       data['disposedScopes'] = allScopes.where((s) => s.isDisposed).length;
@@ -54,7 +57,7 @@ class DebugDialog extends StatelessWidget {
 
       // Get navigation info
       try {
-        final navService = Zen.find<NavigationService>();
+        final navService = context.findInScope<NavigationService>();
         data['currentRoute'] = navService.currentPath.value;
         data['navigationCount'] = navService.navigationCount.value;
       } catch (e) {

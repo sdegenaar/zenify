@@ -459,5 +459,113 @@ void main() {
       expect(nullScope, isNull);
       expect(find.text('No Scope'), findsOneWidget);
     });
+
+    testWidgets(
+        'ZenProvider.scoped() passes child scope with parent module & override access and disposes on unmount',
+        (WidgetTester tester) async {
+      late _ScopedTestController created;
+      late String capturedScopeName;
+      var factoryCalls = 0;
+
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenRootScope(
+            overrides: [
+              ZenOverride.value<TestService>(_FakeTestService('overridden')),
+            ],
+            child: ZenProvider(
+              moduleBuilder: () => TestModule(),
+              scopeName: 'ParentFeatureScope',
+              child: ZenProvider.scoped<_ScopedTestController>(
+                scopeName: 'CustomScopedChild',
+                create: (scope) {
+                  factoryCalls++;
+                  capturedScopeName = scope.name ?? '';
+                  created = _ScopedTestController(
+                    service: scope.find<TestService>(),
+                    counter: scope.find<CounterController>(),
+                  );
+                  return created;
+                },
+                child: Builder(
+                  builder: (context) {
+                    final ctrl = context.controller<_ScopedTestController>();
+                    return Text('svc=${ctrl.service.getValue()}');
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(factoryCalls, 1);
+      expect(capturedScopeName, 'CustomScopedChild');
+      expect(find.text('svc=overridden'), findsOneWidget);
+      expect(created.isDisposed, isFalse);
+
+      // Unmount and verify owned controller + scope are disposed
+      await tester.pumpWidget(const TestApp(home: SizedBox.shrink()));
+      await tester.pumpAndSettle();
+      expect(created.isDisposed, isTrue);
+    });
+
+    testWidgets(
+        'ZenProvider.scoped() uses default scope name and skips create when overridden',
+        (WidgetTester tester) async {
+      var factoryCalled = false;
+      final fakeController = _ScopedTestController(
+        service: _FakeTestService('direct-override'),
+        counter: CounterController(),
+      );
+      late String defaultScopeName;
+
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenRootScope(
+            overrides: [
+              ZenOverride.value<_ScopedTestController>(fakeController),
+            ],
+            child: ZenProvider.scoped<_ScopedTestController>(
+              create: (scope) {
+                factoryCalled = true;
+                return _ScopedTestController(
+                  service: scope.find<TestService>(),
+                  counter: CounterController(),
+                );
+              },
+              child: Builder(
+                builder: (context) {
+                  defaultScopeName = context.zenScopeRequired.name ?? '';
+                  final ctrl = context.controller<_ScopedTestController>();
+                  return Text('ctrl=${ctrl.service.getValue()}');
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(factoryCalled, isFalse);
+      expect(defaultScopeName, 'Scope__ScopedTestController');
+      expect(find.text('ctrl=direct-override'), findsOneWidget);
+    });
   });
+}
+
+class _FakeTestService extends TestService {
+  final String _value;
+  _FakeTestService(this._value);
+
+  @override
+  String getValue() => _value;
+}
+
+class _ScopedTestController extends ZenController {
+  final TestService service;
+  final CounterController counter;
+
+  _ScopedTestController({required this.service, required this.counter});
 }

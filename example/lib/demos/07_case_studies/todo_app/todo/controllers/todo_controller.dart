@@ -5,8 +5,8 @@ import '../../shared/services/todo_service.dart';
 
 /// Controller for managing Todo items and their state
 class TodoController extends ZenController {
-  // Dependency injection
-  final TodoService todoService = Zen.find<TodoService>();
+  // Resolved lazily from the controller's owning ZenContainer once attached
+  late final TodoService todoService = container.find<TodoService>();
 
   // Reactive state
   final RxList<Todo> todos = <Todo>[].obs();

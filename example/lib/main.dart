@@ -7,12 +7,14 @@ import 'demos/01_counter/counter_demo.dart';
 import 'demos/02_reactivity/controllers/reactive_demo_controller.dart';
 import 'demos/02_reactivity/controllers/worker_demo_controller.dart';
 import 'demos/02_reactivity/controllers/zen_updater_demo_controller.dart';
+import 'demos/02_reactivity/listener_selector_demo_page.dart';
 import 'demos/02_reactivity/obx_demo_page.dart';
 import 'demos/02_reactivity/reactive_demo_page.dart';
 import 'demos/02_reactivity/worker_demo_page.dart';
 import 'demos/02_reactivity/zen_updater_demo_page.dart';
 import 'demos/03_effects/controllers/effect_demo_controller.dart';
 import 'demos/03_effects/effect_demo_page.dart';
+import 'demos/04_scopes_and_di/container_isolation_demo_page.dart';
 import 'demos/04_scopes_and_di/flat/main.dart';
 import 'demos/04_scopes_and_di/flat/app/modules/app_module.dart' as flat_scopes;
 import 'demos/04_scopes_and_di/nested/main.dart';
@@ -33,7 +35,7 @@ import 'demos/07_case_studies/todo_app/todo/pages/todo_home_page.dart';
 // Shared
 import 'shared/services/demo_service.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
   // 1. Wire Zenify logger → IDE debug console (debugPrint is lint-safe & always visible)
@@ -52,33 +54,62 @@ void main() async {
     );
   }
 
-  // 2. Initialize Zenify with DevTools and Offline Storage support
-  await Zen.init(
-    registerDevTools: true,
-    storage: SharedPreferencesStorage(),
-  );
-
-  // 3. Configure environment
+  // 2. Configure environment (strictly typed ZenEnvironment in v3.0.0)
   if (kReleaseMode) {
     ZenConfig.applyEnvironment(ZenEnvironment.production);
   } else {
     ZenConfig.applyEnvironment(ZenEnvironment.development);
   }
 
-  // 4. Register shared modules
-  Zen.put<DemoService>(DemoService());
-  await Zen.registerModules([
-    TodoModule(),
-    ZenQueryModule(),
-    ecommerce.AppModule(),
-    nested_scopes.AppModule(),
-    flat_scopes.AppModule(),
-  ]);
+  // 3. Bootstrap with ZenRootScope — owns an isolated ZenContainer (zero global singletons)
+  runApp(
+    ZenifyShowcaseRoot(
+      storage: SharedPreferencesStorage(),
+      registerDevTools: true,
+    ),
+  );
+}
 
-  // Register Global Controllers
-  Zen.put<ThemeController>(ThemeController(), isPermanent: true);
+/// Reusable root widget wrapping [ZenifyShowcaseApp] in an isolated [ZenRootScope].
+///
+/// Pass custom [storage], [overrides], or [observers] in widget tests without
+/// ever touching global state or calling `Zen.reset()`.
+class ZenifyShowcaseRoot extends StatelessWidget {
+  final ZenStorage? storage;
+  final List<ZenOverride> overrides;
+  final List<ZenContainerObserver> observers;
+  final bool registerDevTools;
 
-  runApp(const ZenifyShowcaseApp());
+  const ZenifyShowcaseRoot({
+    super.key,
+    this.storage,
+    this.overrides = const [],
+    this.observers = const [],
+    this.registerDevTools = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ZenRootScope(
+      name: 'ZenifyShowcase',
+      storage: storage,
+      overrides: overrides,
+      observers: observers,
+      registerDevTools: registerDevTools,
+      onInit: (container) {
+        container.put<DemoService>(DemoService());
+        container.put<ThemeController>(ThemeController(), isPermanent: true);
+      },
+      modules: [
+        TodoModule(),
+        ZenQueryModule(),
+        ecommerce.AppModule(),
+        nested_scopes.AppModule(),
+        flat_scopes.AppModule(),
+      ],
+      child: const ZenifyShowcaseApp(),
+    );
+  }
 }
 
 /// Global controller for reactive application-level theme state
@@ -131,7 +162,7 @@ class ZenifyShowcaseApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final themeController = Zen.find<ThemeController>();
+    final themeController = context.findInScope<ThemeController>();
 
     return ZenObserver(() => MaterialApp(
           title: 'Zenify Demos & Showcase',
@@ -176,7 +207,7 @@ class ShowcaseCatalogScreen extends ZenView<ShowcaseCatalogController> {
   @override
   Widget build(BuildContext context, ShowcaseCatalogController controller) {
     return ZenObserver(() {
-      final themeController = Zen.find<ThemeController>();
+      final themeController = context.findInScope<ThemeController>();
       final isDark = themeController.isDarkMode(context);
 
       return Scaffold(
@@ -272,7 +303,7 @@ class ShowcaseCatalogScreen extends ZenView<ShowcaseCatalogController> {
                                         ),
                                         const SizedBox(width: 6),
                                         const Text(
-                                          'v2.2.1 • Production Ready',
+                                          'v3.0.0 • Isolated Containers',
                                           style: TextStyle(
                                             color: Colors.white,
                                             fontSize: 11,
@@ -461,6 +492,22 @@ class ShowcaseCatalogScreen extends ZenView<ShowcaseCatalogController> {
         ),
       ));
 
+      list.add(_DemoCard(
+        title: '6. ZenListener & ZenSelector',
+        subtitle:
+            'Zero-rebuild side effects with listenWhen and granular slice selection with live rebuild counters.',
+        tag: 'NEW v3.0',
+        tagColor: Colors.deepPurple,
+        icon: Icons.filter_center_focus,
+        onTap: () => _openScreen(
+          context,
+          ZenProvider.create(
+            create: () => ListenerSelectorDemoController(),
+            child: const ListenerSelectorDemoPage(),
+          ),
+        ),
+      ));
+
       list.add(const SizedBox(height: 24));
     }
 
@@ -498,6 +545,19 @@ class ShowcaseCatalogScreen extends ZenView<ShowcaseCatalogController> {
         subtitle:
             'Clean zero-config dependency injection with navigation hierarchies',
         icon: Icons.account_tree,
+      ));
+
+      list.add(_DemoCard(
+        title: 'ZenRootScope, Overrides & Observers',
+        subtitle:
+            'Side-by-side isolated containers, ZenOverride.value fakes, ZenRootScope.value, and a live ZenContainerObserver feed.',
+        tag: 'NEW v3.0',
+        tagColor: Colors.teal,
+        icon: Icons.layers_outlined,
+        onTap: () => _openScreen(
+          context,
+          const ContainerIsolationDemoPage(),
+        ),
       ));
 
       list.add(_DemoCard(
@@ -572,7 +632,7 @@ class ShowcaseCatalogScreen extends ZenView<ShowcaseCatalogController> {
         icon: Icons.wifi_off,
         onTap: () {
           final simulator = NetworkSimulator();
-          Zen.setNetworkStream(simulator.stream);
+          context.zenContainerRequired.setNetworkStream(simulator.stream);
           _openScreen(
             context,
             ZenProvider.create(
