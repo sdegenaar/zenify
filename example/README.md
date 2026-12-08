@@ -70,9 +70,9 @@ All feature demonstrations and case studies are organized into modular directori
 | Category | Path | Description | Key Topics |
 | :--- | :--- | :--- | :--- |
 | **01. Counter** | [`lib/demos/01_counter/`](lib/demos/01_counter/) | Minimal 3-step reactive counter | `ZenModule`, `ZenController`, `ZenView`, `ZenObserver`, `ZenUpdater` |
-| **02. Reactivity** | [`lib/demos/02_reactivity/`](lib/demos/02_reactivity/) | Core observable state & side-effects | `RxInt`, `RxString`, `RxList`, granular `ZenObserver`, `ever`, `once`, `debounce`, `interval` workers |
+| **02. Reactivity** | [`lib/demos/02_reactivity/`](lib/demos/02_reactivity/) | Core observable state & side-effects | `RxInt`, `RxString`, `RxList`, `ZenObserver`, `ZenListener`, `ZenSelector`, workers (`ever`, `once`, `debounce`, `interval`) |
 | **03. Effects** | [`lib/demos/03_effects/`](lib/demos/03_effects/) | Structured asynchronous lifecycle | `ZenEffect`, `ZenEffectBuilder`, loading/success/error state binding |
-| **04. Scopes & DI** | [`lib/demos/04_scopes_and_di/`](lib/demos/04_scopes_and_di/) | Hierarchical scoping & zero-config DI | Canonical `go_router` `ShellRoute` nested inheritance & standard `Navigator` flat scopes |
+| **04. Scopes & DI** | [`lib/demos/04_scopes_and_di/`](lib/demos/04_scopes_and_di/) | Container isolation & hierarchical DI | `ZenRootScope`, `ZenOverride`, `ZenContainerObserver`, `go_router` `ShellRoute` nested scopes & `Navigator` flat scopes |
 | **05. ZenQuery** | [`lib/demos/05_zen_query/`](lib/demos/05_zen_query/) | Complete async query & caching suite | Query caching, automated invalidation, optimistic updates, infinite scrolling, stream queries |
 | **06. Offline & Sync** | [`lib/demos/06_offline_and_sync/`](lib/demos/06_offline_and_sync/) | Offline-first architecture & persistence | `SharedPreferencesStorage` (`ZenStorage`), mutation queue replay, network status simulation |
 | **07. Case Studies** | [`lib/demos/07_case_studies/`](lib/demos/07_case_studies/) | Full real-world production apps | Todo CRUD with persistent storage; Enterprise Multi-Module E-Commerce store |
@@ -98,21 +98,19 @@ ShellRoute(
 )
 ```
 
-### Smart Query Caching & Mutations
+### Smart Query Caching & Optimistic Mutations (v3.0)
 ```dart
 class FeedController extends ZenController {
-  late final postsQuery = createQuery<List<Post>>(
-    key: ['posts'],
-    fetcher: () => api.fetchPosts(),
-    staleTime: const Duration(minutes: 5),
+  late final postsQuery = query<List<Post>>(
+    queryKey: 'feed',
+    fetcher: (_) => api.fetchPosts(),
+    config: const ZenQueryConfig(staleTime: Duration(minutes: 5)),
   );
 
-  late final addPostMutation = createMutation<Post, String>(
-    key: ['addPost'],
-    mutationFn: (title) => api.createPost(title),
-    onSuccess: (newPost, _) {
-      invalidateQueries([['posts']]);
-    },
+  late final addPostMutation = listPutMutation<Post>(
+    queryKey: 'feed',
+    mutationKey: 'create_post',
+    mutationFn: (post) => api.createPost(post),
   );
 }
 ```

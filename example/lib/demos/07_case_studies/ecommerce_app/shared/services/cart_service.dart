@@ -1,12 +1,17 @@
+import 'package:flutter/widgets.dart';
 import 'package:zenify/zenify.dart';
 import '../models/cart_item_model.dart';
 import '../models/product_model.dart';
 
 /// Service for managing the shopping cart in the e-commerce app
 class CartService {
-  /// Static accessor for convenient access from anywhere
-  /// Usage: CartService.to.addToCart(product)
-  static CartService get to => Zen.find<CartService>();
+  /// Scoped accessor safe for [ZenRootScope] container-isolated apps.
+  ///
+  /// Usage inside widgets: `CartService.of(context).addToCart(product)`
+  /// Inside controllers, prefer constructor injection or
+  /// `container.find<CartService>()`.
+  static CartService of(BuildContext context) =>
+      context.findInScope<CartService>();
 
   // Observable list of cart items
   final cartItems = <CartItem>[].obs();

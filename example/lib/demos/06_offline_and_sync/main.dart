@@ -8,38 +8,40 @@ import 'api.dart';
 import 'storage.dart';
 import 'feed_controller.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Enable Debug Logging
   ZenConfig.configure(level: ZenLogLevel.debug);
 
-  // 1. Initialize Zenify with Persistence & DevTools
-  // To use the visual DevTools extension, add zenify_devtools_extension as a dev dependency
-  await Zen.init(
-    registerDevTools: true,
-    storage: SharedPreferencesStorage(),
-    mutationHandlers: {
-      'create_post': (payload) async {
-        await MockApi.createPost(Post.fromJson(payload));
-      },
-      'like_post': (payload) async {
-        final post = Post.fromJson(payload);
-        await MockApi.likePost(post.id, post.isLiked);
-      },
-      'delete_post': (payload) async {
-        final post = Post.fromJson(payload);
-        await MockApi.deletePost(post.id);
-      },
-    },
-  );
-
-  // 2. Setup Network Simulator
-  // This allows us to toggle offline mode easily in the simulator
+  // Setup Network Simulator so offline mode can be toggled easily
   final networkSimulator = NetworkSimulator();
-  Zen.setNetworkStream(networkSimulator.stream);
 
-  runApp(OfflineApp(networkSimulator: networkSimulator));
+  // Initialize Zenify inside a widget-tree-owned ZenRootScope with persistence,
+  // offline mutation replay handlers, connectivity stream, and DevTools.
+  // To use the visual DevTools extension, add zenify_devtools_extension as a dev dependency.
+  runApp(
+    ZenRootScope(
+      name: 'OfflineDemo',
+      registerDevTools: true,
+      storage: SharedPreferencesStorage(),
+      networkStream: networkSimulator.stream,
+      mutationHandlers: {
+        'create_post': (payload) async {
+          await MockApi.createPost(Post.fromJson(payload));
+        },
+        'like_post': (payload) async {
+          final post = Post.fromJson(payload);
+          await MockApi.likePost(post.id, post.isLiked);
+        },
+        'delete_post': (payload) async {
+          final post = Post.fromJson(payload);
+          await MockApi.deletePost(post.id);
+        },
+      },
+      child: OfflineApp(networkSimulator: networkSimulator),
+    ),
+  );
 }
 
 /// Helper to simulate network conditions

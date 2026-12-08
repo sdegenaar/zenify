@@ -18,9 +18,9 @@ class DepartmentsModule extends ZenModule {
   void register(ZenScope scope) {
     ZenLogger.logInfo('🚀 Registering Departments-level services');
 
-    final apiService = Zen.find<ApiService>();
-    final cacheService = Zen.find<CacheService>();
-    final navigationService = Zen.find<NavigationService>();
+    final apiService = scope.find<ApiService>();
+    final cacheService = scope.find<CacheService>();
+    final navigationService = scope.find<NavigationService>();
 
     // Register feature-specific services
     final departmentService = scope.put<DepartmentService>(

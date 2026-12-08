@@ -71,14 +71,10 @@ class AppRoutes {
         return MaterialPageRoute(
           builder: (_) => ZenRoute(
             moduleBuilder: () => ProductModule(),
-            page: ZenProvider.create(
-              create: () {
-                final ctrl = ProductDetailController(
-                  productService: Zen.find<ProductService>(),
-                );
-                ctrl.initialize(productId);
-                return ctrl;
-              },
+            page: ZenProvider.scoped<ProductDetailController>(
+              create: (scope) => ProductDetailController(
+                productService: scope.find<ProductService>(),
+              )..initialize(productId),
               child: ProductDetailPage(productId: productId),
             ),
             scopeName: 'ProductDetailScope',

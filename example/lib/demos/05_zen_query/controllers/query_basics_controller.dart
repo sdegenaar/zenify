@@ -71,7 +71,7 @@ class QueryBasicsController extends ZenController {
   }
 
   void clearCache() {
-    ZenQueryCache.instance.clear();
+    container.clearQueryCache();
   }
 
   @override

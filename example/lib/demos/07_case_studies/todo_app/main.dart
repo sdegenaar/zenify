@@ -7,18 +7,19 @@ import 'todo/pages/todo_home_page.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize Zenify
-  Zen.init(registerDevTools: true);
-
   // Configure for development with detailed logging
   ZenConfig.applyEnvironment(ZenEnvironment.development);
 
-  // Register the TodoModule
-  Zen.registerModules([
-    TodoModule(),
-  ]);
-
-  runApp(const TodoApp());
+  runApp(
+    ZenRootScope(
+      name: 'TodoDemo',
+      registerDevTools: true,
+      modules: [
+        TodoModule(),
+      ],
+      child: const TodoApp(),
+    ),
+  );
 }
 
 class TodoApp extends StatelessWidget {

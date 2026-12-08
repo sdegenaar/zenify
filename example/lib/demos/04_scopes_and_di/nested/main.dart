@@ -7,13 +7,9 @@ import 'package:zenify/zenify.dart';
 import 'app/modules/app_module.dart';
 import 'app/routes/app_routes.dart';
 
-Future<void> main() async {
+void main() {
   // Initialize Flutter binding
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Initialize Zenify with DevTools support
-  // To use the visual DevTools extension, add zenify_devtools_extension as a dev dependency
-  await Zen.init(registerDevTools: true);
 
   ZenConfig.configure(
     level: kDebugMode ? ZenLogLevel.info : ZenLogLevel.warning,
@@ -32,13 +28,18 @@ Future<void> main() async {
     },
   );
 
-  // Register the app module which contains shared services
-  await Zen.registerModules([
-    AppModule(), // Global module containing shared services
-  ]);
-
-  // Run the app
-  runApp(const NestedScopesApp());
+  // Run the app inside a widget-tree-owned ZenRootScope (with DevTools enabled).
+  // To use the visual DevTools extension, add zenify_devtools_extension as a dev dependency.
+  runApp(
+    ZenRootScope(
+      name: 'NestedScopesDemo',
+      registerDevTools: true,
+      modules: [
+        AppModule(), // Root module containing shared services
+      ],
+      child: const NestedScopesApp(),
+    ),
+  );
 }
 
 /// Main application widget

@@ -142,7 +142,7 @@ class AdvancedFeaturesController extends ZenController {
 
   /// Bulk optimistic update across all queries tagged 'feed'
   void batchIncrementFeedLikes() {
-    Zen.setQueriesData<Map<String, dynamic>>(
+    container.setQueriesData<Map<String, dynamic>>(
       const ZenQueryFilter(tags: ['feed']),
       (old) {
         if (old == null) return {'likes': 1};
@@ -150,38 +150,42 @@ class AdvancedFeaturesController extends ZenController {
         return {...old, 'likes': currentLikes + 1};
       },
     );
-    _logBatch('Zen.setQueriesData: Incremented likes on all "feed" queries');
+    _logBatch(
+      'container.setQueriesData: Incremented likes on all "feed" queries',
+    );
   }
 
   /// Concurrently refetch all queries tagged 'feed'
   Future<void> batchRefetchFeed() async {
-    _logBatch('Zen.refetchQueries: Refetching all tags: ["feed"]...');
-    await Zen.refetchQueries(const ZenQueryFilter(tags: ['feed']));
-    _logBatch('Zen.refetchQueries: Feed refetch complete!');
+    _logBatch('container.refetchQueries: Refetching all tags: ["feed"]...');
+    await container.refetchQueries(const ZenQueryFilter(tags: ['feed']));
+    _logBatch('container.refetchQueries: Feed refetch complete!');
   }
 
   /// Invalidate all queries matching glob pattern 'batch:*'
   void batchInvalidateAll() {
-    Zen.invalidateQueries(const ZenQueryFilter(queryKey: 'batch:*'));
-    _logBatch('Zen.invalidateQueries: Invalidated pattern "batch:*"');
+    container.invalidateQueries(const ZenQueryFilter(queryKey: 'batch:*'));
+    _logBatch('container.invalidateQueries: Invalidated pattern "batch:*"');
   }
 
   /// Reset all queries tagged 'batch' back to idle/cleared state
   void batchResetAll() {
-    Zen.resetQueries(const ZenQueryFilter(tags: ['batch']));
-    _logBatch('Zen.resetQueries: Reset all tags: ["batch"] to idle');
+    container.resetQueries(const ZenQueryFilter(tags: ['batch']));
+    _logBatch('container.resetQueries: Reset all tags: ["batch"] to idle');
   }
 
   /// Cancel all in-flight fetches for batch-tagged queries
   void batchCancelAll() {
-    Zen.cancelQueries(const ZenQueryFilter(tags: ['batch']));
-    _logBatch('Zen.cancelQueries: Cancelled all in-flight tags: ["batch"]');
+    container.cancelQueries(const ZenQueryFilter(tags: ['batch']));
+    _logBatch(
+      'container.cancelQueries: Cancelled all in-flight tags: ["batch"]',
+    );
   }
 
   /// Refetch all batch queries to restore data
   Future<void> batchFetchAll() async {
     _logBatch('Refetching all batch demo queries...');
-    await Zen.refetchQueries(const ZenQueryFilter(tags: ['batch']));
+    await container.refetchQueries(const ZenQueryFilter(tags: ['batch']));
     _logBatch('All batch demo queries loaded!');
   }
 

@@ -29,9 +29,9 @@ class ProductDetailController extends ZenController {
   void onInit() {
     super.onInit();
 
-    // Try to find optional dependencies
-    _cartService = Zen.findOrNull<CartService>();
-    _authService = Zen.findOrNull<AuthService>();
+    // Try to find optional dependencies from the owning ZenContainer
+    _cartService = container.findOrNull<CartService>();
+    _authService = container.findOrNull<AuthService>();
   }
 
   /// Initialize with product ID - called from the page

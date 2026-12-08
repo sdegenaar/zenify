@@ -31,10 +31,11 @@ class MutationController extends ZenController {
       ),
     );
 
-    // Watch for post ID changes and update query
-    ZenWorkers.ever(currentPostId, (id) {
+    // Watch for post ID changes and update query (use controller.ever + query()
+    // so the worker auto-disposes and recreated queries stay bound to container)
+    ever(currentPostId, (id) {
       currentPostQuery.dispose();
-      currentPostQuery = ZenQuery<Post>(
+      currentPostQuery = query<Post>(
         queryKey: 'post:$id',
         fetcher: (token) => ApiService.getPost(id, cancelToken: token),
       );

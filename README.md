@@ -542,20 +542,28 @@ ZenUpdater<CounterController>(
 
 ## 💡 Common Patterns
 
-### Global Services with `.to` Pattern
+### Global Services: `of(context)` (`ZenRootScope`) vs. `.to` (`Zen.init`)
+
+> **Using `ZenRootScope` (recommended in v3.0)?** Services live in that tree's `ZenContainer`, **not** `ZenContainer.global` — prefer `static CartService of(BuildContext context) => context.findInScope<CartService>();` in widgets (and constructor injection or `container.find<CartService>()` in controllers). Keep `.to` only when using the classic global `Zen.init()` / `Zen.put()` facade.
 
 ```dart
 class CartService extends ZenService {
+  // Recommended for ZenRootScope (container-isolated & override-safe):
+  static CartService of(BuildContext context) =>
+      context.findInScope<CartService>();
+
+  // Optional shortcut when using the global Zen.init() / Zen.put() facade:
   static CartService get to => Zen.find<CartService>();
 
   final items = <CartItem>[].obs();
   void addToCart(Product product) => items.add(CartItem.fromProduct(product));
 }
 
-// Register once at startup (ZenService is automatically permanent)
-Zen.put<CartService>(CartService());
+// In a ZenRootScope app:
+CartService.of(context).addToCart(product);
 
-// Use anywhere — widgets, controllers, helpers
+// Or in a classic Zen.init() app:
+Zen.put<CartService>(CartService());
 CartService.to.addToCart(product);
 ```
 

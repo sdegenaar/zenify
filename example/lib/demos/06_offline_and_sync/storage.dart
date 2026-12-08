@@ -17,8 +17,11 @@ import 'package:zenify/zenify.dart';
 ///
 /// ## Usage
 /// ```dart
-/// await Zen.init(
-///   storage: SharedPreferencesStorage(),
+/// runApp(
+///   ZenRootScope(
+///     storage: SharedPreferencesStorage(),
+///     child: const MyApp(),
+///   ),
 /// );
 /// ```
 class SharedPreferencesStorage implements ZenStorage {

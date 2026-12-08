@@ -15,12 +15,8 @@ import 'controllers/infinite_query_controller.dart';
 import 'controllers/stream_query_controller.dart';
 import 'controllers/advanced_features_controller.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Initialize Zenify with DevTools support
-  // To use the visual DevTools extension, add zenify_devtools_extension as a dev dependency
-  Zen.init(registerDevTools: true);
 
   // Configure for development with detailed logging
   ZenConfig.applyEnvironment(ZenEnvironment.development);
@@ -36,12 +32,17 @@ Future<void> main() async {
     },
   );
 
-  // Register modules
-  await Zen.registerModules([
-    ZenQueryModule(),
-  ]);
-
-  runApp(const ZenQueryApp());
+  // To use the visual DevTools extension, add zenify_devtools_extension as a dev dependency
+  runApp(
+    ZenRootScope(
+      name: 'ZenQueryDemo',
+      registerDevTools: true,
+      modules: [
+        ZenQueryModule(),
+      ],
+      child: const ZenQueryApp(),
+    ),
+  );
 }
 
 class ZenQueryApp extends StatelessWidget {

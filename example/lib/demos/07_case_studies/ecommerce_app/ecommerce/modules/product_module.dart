@@ -13,7 +13,7 @@ class ProductModule extends ZenModule {
         'ProductModule.register() called with scope: ${scope.name}');
 
     // Check if ProductService is available
-    final productService = Zen.find<ProductService>();
+    final productService = scope.find<ProductService>();
     ZenLogger.logDebug('ProductService found: $productService');
 
     // Register controllers directly (not as factories for now)

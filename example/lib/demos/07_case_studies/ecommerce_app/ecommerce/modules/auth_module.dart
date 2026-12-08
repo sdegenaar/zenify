@@ -11,7 +11,7 @@ class AuthModule extends ZenModule {
   @override
   void register(ZenScope scope) {
     // Find the AuthService from the parent scope
-    final authService = Zen.find<AuthService>();
+    final authService = scope.find<AuthService>();
 
     // Register controllers for this module
     scope.putLazy<LoginController>(

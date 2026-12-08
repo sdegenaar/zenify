@@ -14,7 +14,8 @@ class ScopeDebugPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currentScope = context.zenScope ?? Zen.rootScope;
+    final currentScope =
+        context.zenScope ?? context.zenContainerRequired.rootScope;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Card(

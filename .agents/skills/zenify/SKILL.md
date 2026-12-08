@@ -104,9 +104,15 @@ GoRoute(
   ),
 );
 
-// Single-controller shortcut — skips create() if overridden in ZenContainer
-ZenProvider.create<LoginController>(
-  create: () => LoginController(auth: Zen.find<AuthService>()),
+// Single-controller shortcuts — skip create() if overridden in ZenContainer
+ZenProvider.create<CounterController>(
+  create: () => CounterController(),
+  child: const CounterPage(),
+)
+
+// When the controller needs dependencies from enclosing ZenRoute / ZenRootScope:
+ZenProvider.scoped<LoginController>(
+  create: (scope) => LoginController(auth: scope.find<AuthService>()),
   child: const LoginPage(),
 )
 ```
@@ -147,8 +153,9 @@ ZenConsumer<CheckoutController>(
 // context.controller<T>() — imperative, throws ZenControllerNotFoundException if missing
 final ctrl = context.controller<CheckoutController>();
 
-// Global services — .to pattern (works anywhere, including widgets)
-ZenObserver(() => Text('${CartService.to.items.length} items'))
+// App-level services inside ZenRootScope — prefer of(context) over .to
+// (.to calls Zen.find<T>() which reads ZenContainer.global, NOT ZenRootScope!)
+ZenObserver(() => Text('${CartService.of(context).items.length} items'))
 ```
 
 > ❌ **V1 pattern removed:** `Widget build(BuildContext context)` with a magic `controller` getter and `createController` override no longer exist.
@@ -225,19 +232,27 @@ class ProfileController extends ZenController {
 
 class AuthService extends ZenService {
   // ZenService extends ZenController — auto-permanent in both Zen.put() and scope.put()
+  static AuthService of(BuildContext context) =>
+      context.findInScope<AuthService>();
+  // Classic global-facade shortcut (only when using Zen.init() / Zen.put()):
   static AuthService get to => Zen.find<AuthService>();
   final isAuthenticated = false.obs();
 }
 
-// main.dart
-Future<void> main() async {
-  await Zen.init();
-  Zen.put(AuthService());                // ZenService — auto-permanent ✅
-  Zen.put<ThemeController>(              // plain ZenController — explicit flag required ✅
-    ThemeController(),
-    isPermanent: true,
+// main.dart (v3.0 recommended — isolated ZenRootScope)
+void main() {
+  runApp(
+    ZenRootScope(
+      onInit: (container) {
+        container.put(AuthService());                // ZenService — auto-permanent ✅
+        container.put<ThemeController>(              // plain ZenController — explicit flag ✅
+          ThemeController(),
+          isPermanent: true,
+        );
+      },
+      child: const MyApp(),
+    ),
   );
-  runApp(const MyApp());
 }
 ```
 

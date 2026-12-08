@@ -17,8 +17,8 @@ class CartBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cartService = Zen.findOrNull<CartService>();
-    return ZenObserver(() => _buildCartBadge(context, cartService));
+    final cartService = context.findInScopeOrNull<CartService>();
+    return _buildCartBadge(context, cartService);
   }
 
   Widget _buildCartBadge(BuildContext context, CartService? cartService) {
