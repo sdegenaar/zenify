@@ -370,10 +370,13 @@ Clean, type-safe access to global services from anywhere - no context, no builde
 
 ### Basic Pattern
 
+> **v3.0 `ZenRootScope` tip:** Inside a `ZenRootScope` app, define `static CartService of(BuildContext context) => context.findInScope<CartService>();` and register services in `ZenRootScope(onInit: ...)` or `modules:`. Use `.to => Zen.find<...>()` only with the classic global `Zen.init()` / `Zen.put()` facade.
+
 ```dart
-// Define services with static accessor
+// Define services with a scoped accessor (recommended for ZenRootScope)
 class CartService extends ZenService {
-  static CartService get to => Zen.find<CartService>();
+  static CartService of(BuildContext context) =>
+      context.findInScope<CartService>();
 
   final items = <CartItem>[].obs();
   final totalPrice = 0.0.obs();
@@ -386,16 +389,11 @@ class CartService extends ZenService {
   void _updateTotals() {
     totalPrice.value = items.fold(0.0, (sum, item) => sum + item.price);
   }
-
-  @override
-  void onClose() {
-    // Cleanup happens automatically
-    super.onClose();
-  }
 }
 
 class AuthService extends ZenService {
-  static AuthService get to => Zen.find<AuthService>();
+  static AuthService of(BuildContext context) =>
+      context.findInScope<AuthService>();
 
   final currentUser = Rx<User?>(null);
   final isAuthenticated = false.obs();
@@ -411,43 +409,41 @@ class AuthService extends ZenService {
     currentUser.value = null;
     isAuthenticated.value = false;
   }
-
-  @override
-  void onClose() {
-    // Cleanup happens automatically
-    super.onClose();
-  }
 }
 
-// Register globally
+// Register in ZenRootScope (ZenService is auto-permanent)
 void main() {
-  Zen.init();
-  Zen.put<CartService>(CartService(), isPermanent: true);
-  Zen.put<AuthService>(AuthService(), isPermanent: true);
-  runApp(MyApp());
+  runApp(
+    ZenRootScope(
+      onInit: (container) {
+        container.put<CartService>(CartService());
+        container.put<AuthService>(AuthService());
+      },
+      child: const MyApp(),
+    ),
+  );
 }
 ```
 
 ### Access from Widgets
 
 ```dart
-// Access from ANYWHERE - no injection needed!
 class ProductCard extends StatelessWidget {
   final Product product;
 
   @override
   Widget build(BuildContext context) {
+    final cart = CartService.of(context);
     return Card(
       child: Column(
         children: [
           Text(product.name),
           Text('\$${product.price}'),
           ElevatedButton(
-            onPressed: () => CartService.to.addToCart(product),
+            onPressed: () => cart.addToCart(product),
             child: Text('Add to Cart'),
           ),
-          // Works in reactive widgets too!
-          ZenObserver(() => Text('Cart: ${CartService.to.items.length} items')),
+          ZenObserver(() => Text('Cart: ${cart.items.length} items')),
         ],
       ),
     );
@@ -458,8 +454,9 @@ class ProductCard extends StatelessWidget {
 class CartBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final cart = CartService.of(context);
     return ZenObserver(() => Badge(
-      label: Text('${CartService.to.items.length}'),
+      label: Text('${cart.items.length}'),
       child: Icon(Icons.shopping_cart),
     ));
   }

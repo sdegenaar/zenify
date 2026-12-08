@@ -271,10 +271,13 @@ class ZenScope {
   T find<T>({String? tag}) {
     final result = findOrNull<T>(tag: tag);
     if (result == null) {
+      final isGlobal = identical(container, ZenContainer.global);
       throw ZenDependencyNotFoundException(
         typeName: T.toString(),
         scopeName: name ?? 'UnnamedScope',
         tag: tag,
+        containerName: isGlobal ? null : container.name,
+        customSuggestion: container.buildNotFoundSuggestion<T>(tag: tag),
       );
     }
     return result;

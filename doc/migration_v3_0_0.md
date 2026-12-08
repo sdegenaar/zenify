@@ -167,7 +167,7 @@ ZenSelector<UserState, String>(
 
 ### 2.5 Common Pitfalls When Migrating an App to `ZenRootScope`
 
-When replacing `Zen.init()` with `ZenRootScope`, dependencies live in that widget's `ZenContainer` — **not** `ZenContainer.global`. Check these six spots:
+When replacing `Zen.init()` with `ZenRootScope`, dependencies live in that widget's `ZenContainer` — **not** `ZenContainer.global`. (In debug mode, `ZenDependencyNotFoundException` automatically detects split-brain lookups in both directions and prints the active container name and exact fix.) Check these six spots:
 
 | Pitfall in `ZenRootScope` apps | Idiomatic `v3.0.0` replacement |
 |---|---|

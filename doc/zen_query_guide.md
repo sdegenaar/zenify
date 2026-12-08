@@ -185,10 +185,8 @@ Set defaults for all queries using `ZenQueryClient`:
 ```dart
 // In main.dart
 void main() {
-  Zen.init();
-  
   // Create QueryClient with your app's defaults
-  final queryClient = ZenQueryClient(
+  const queryClient = ZenQueryClient(
     defaultOptions: ZenQueryClientOptions(
       queries: ZenQueryConfig(
         staleTime: Duration(minutes: 5),
@@ -197,11 +195,14 @@ void main() {
       ),
     ),
   );
-  
-  // Register with Zen DI
-  Zen.put(queryClient);
-  
-  runApp(MyApp());
+
+  // Register on your ZenRootScope container (or Zen.put(queryClient) with Zen.init())
+  runApp(
+    ZenRootScope(
+      onInit: (container) => container.put(queryClient),
+      child: const MyApp(),
+    ),
+  );
 }
 
 // Queries automatically use these defaults
@@ -568,15 +569,18 @@ class SharedPreferencesStorage implements ZenStorage {
 }
 ```
 
-### 2. Configure Global Storage
-Pass your storage instance to `Zen.init()` at app startup (enables both query persistence and the offline mutation queue).
+### 2. Configure Root Storage
+Pass your storage instance to `ZenRootScope` at app startup (enables both query persistence and the offline mutation queue; `await Zen.init(storage: ...)` remains available for the global facade).
 
 ```dart
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await Zen.init(storage: SharedPreferencesStorage());
-
-  runApp(const MyApp());
+  runApp(
+    ZenRootScope(
+      storage: SharedPreferencesStorage(),
+      child: const MyApp(),
+    ),
+  );
 }
 ```
 
