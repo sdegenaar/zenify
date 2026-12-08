@@ -166,7 +166,7 @@ Now here's the same thing with Zenify:
 class ProfileModule extends ZenModule {
   @override
   void register(ZenScope scope) {
-    final api = scope.require<ApiClient>(); // resolved from parent scope automatically
+    final api = scope.find<ApiClient>(); // resolved from parent scope (non-nullable)
     scope.putLazy<UserRepository>(() => UserRepository(api));
     scope.putLazy<ProfileImageService>(() => ProfileImageService(api));
     scope.put<ProfileController>(ProfileController());
@@ -188,7 +188,7 @@ flowchart TD
     classDef module fill:#004D40,stroke:#00897B,stroke-width:2px,color:#fff
     classDef page fill:#3E2723,stroke:#6D4C41,stroke-width:2px,color:#fff
 
-    A["🌐 RootScope<br>(App Lifetime)"]:::root
+    A["🌐 ZenRootScope / RootScope<br>(App Lifetime)"]:::root
 
     subgraph Feature_A [Module Scope]
         B["📦 AuthModule<br>(Feature Lifetime)"]:::module
@@ -201,8 +201,8 @@ flowchart TD
         F["📄 CheckoutPage<br>(Page Lifetime)"]:::page
     end
 
-    A -->|"Zen.find()"| B
-    A -->|"Zen.find()"| E
+    A -->|"scope.find()"| B
+    A -->|"scope.find()"| E
     B --> C
     B --> D
     E --> F
@@ -214,10 +214,10 @@ flowchart TD
 
 ### The Three Scope Levels
 
-**RootScope (Global — App Lifetime)**
-- Services like `AuthService`, `CartService`, `ThemeService`
-- Lives for entire app session
-- Access anywhere via `Zen.find<CartService>()` or the `.to` pattern: `CartService.to.addItem()`
+**RootScope (Container Root — App Lifetime)**
+- Services like `AuthService`, `CartService`, `ThemeService` owned by `ZenRootScope`
+- Lives for the entire container/app session (disposed cleanly on unmount in tests)
+- Access in widgets via `context.findInScope<CartService>()` / `CartService.of(context)`, or in modules/controllers via `scope.find<T>()` / `container.find<T>()` (`Zen.find<T>()` / `.to` work when using the classic global `Zen.init()` facade)
 
 **Module Scope (Feature — Feature Lifetime)**
 - Controllers shared across feature pages
@@ -385,7 +385,7 @@ ZenQueryBuilder<User>(
 - ✅ Real-time `ZenStreamQuery` with `Object` keys, cache mirroring & DevTools visibility
 - ✅ Tag & wildcard group invalidation
 - ✅ `Rx.batch()` + lazy, glitch-free `RxComputed` + `obsComputed()`
-- ✅ `Zen.isFetching`, `Zen.isMutating` & reactive `ZenMutation.isMutatingKey(key)` hooks
+- ✅ `container.isFetching`, `container.isMutating` & `container.isMutatingKey(key)` hooks (plus global `Zen.*` facade)
 - ✅ `ZenQueryFilter` — declarative batch ops (`setQueriesData`, `cancelQueries`, `resetQueries`, `removeQueries`, `invalidateQueries`, `refetchQueries`)
 
 [See ZenQuery Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/zen_query_guide.md)
@@ -447,10 +447,11 @@ controller.productsQuery.when(
 
 | Situation | Pattern |
 |---|---|
-| App-level services (auth, analytics, database) | `Zen.registerModules([AppModule()])` at startup |
-| Route with multiple dependencies | `ZenRoute(moduleBuilder: () => FeatureModule())` |
-| Simple route, single controller | `ZenProvider.create<T>(create: ...)` |
-| App-level singleton (prototyping) | `Zen.put<T>(...)` at startup |
+| App-level services (auth, analytics, database) | `ZenRootScope(modules: [AppModule()], child: ...)` at startup |
+| Route with multiple dependencies | `ZenRoute(moduleBuilder: () => FeatureModule(), page: ...)` |
+| Single route controller (no parent deps) | `ZenProvider.create<T>(create: () => T(), child: ...)` |
+| Single route controller (needs parent deps) | `ZenProvider.scoped<T>(create: (scope) => T(scope.find()), child: ...)` |
+| Classic global singleton (incremental/prototyping) | `Zen.put<T>(...)` after `Zen.init()` |
 
 ### 4. Hierarchical DI with Auto-Cleanup
 
@@ -470,7 +471,7 @@ class AppModule extends ZenModule {
 class UserModule extends ZenModule {
   @override
   void register(ZenScope scope) {
-    final db = scope.require<DatabaseService>();
+    final db = scope.find<DatabaseService>();
     scope.putLazy<UserRepository>(() => UserRepository(db));
     scope.putLazy<UserController>(() => UserController());
   }
@@ -483,13 +484,13 @@ ZenRoute(
 )
 ```
 
-**Core API:**
-- `Zen.put<T>()` — Register in root scope
-- `Zen.find<T>()` — Retrieve (throws if missing)
-- `Zen.findOrNull<T>()` — Retrieve (returns null if missing)
-- `Zen.exists<T>()` — Check existence
-- `Zen.delete<T>()` — Remove from scope
-- `Zen.putLazy<T>()` — Register a lazy factory
+**Core API** (available on `scope.*`, `container.*`, and the global `Zen.*` facade):
+- `put<T>()` — Register an instance (`ZenService` is auto-permanent)
+- `find<T>()` — Retrieve non-nullable `T` (throws `ZenDependencyNotFoundException` if missing, with automatic cross-container debug hints)
+- `findOrNull<T>()` — Retrieve nullable `T?` (returns `null` if missing)
+- `exists<T>()` — Check existence without instantiating lazy factories
+- `delete<T>()` — Remove from scope
+- `putLazy<T>()` — Register a lazy factory
 
 **Works with:** GoRouter, AutoRoute, Navigator 2.0, any router.
 
@@ -567,13 +568,14 @@ Zen.put<CartService>(CartService());
 CartService.to.addToCart(product);
 ```
 
-### Global Reactive State (Theme, Auth, Settings)
+### App-Wide Reactive State (Theme, Auth, Settings)
 
-For app-wide reactive state that belongs to no single page, use `Zen.put` + the `.to` pattern + `ZenObserver`. **Do not use `ZenView` for this** — `ZenView` is strictly for page-level controllers scoped to a route.
+For app-wide reactive state that belongs to no single page, register it in `ZenRootScope` (`isPermanent: true` for plain `ZenController`s; automatic for `ZenService`) and consume via `of(context)` + `ZenObserver`. **Do not use `ZenView` for this** — `ZenView` is intended for page-level controllers scoped to a route.
 
 ```dart
 class ThemeController extends ZenController {
-  static ThemeController get to => Zen.find<ThemeController>();
+  static ThemeController of(BuildContext context) =>
+      context.findInScope<ThemeController>();
 
   final isDark = false.obs();
   final accentColor = Colors.blue.obs();
@@ -581,23 +583,31 @@ class ThemeController extends ZenController {
   void toggleDark() => isDark.value = !isDark.value;
 }
 
-// Register once at app startup — isPermanent keeps it alive for the full app session
-Zen.put<ThemeController>(ThemeController(), isPermanent: true);
+// Register once on your ZenRootScope container
+runApp(
+  ZenRootScope(
+    onInit: (container) {
+      container.put<ThemeController>(ThemeController(), isPermanent: true);
+    },
+    child: const MyApp(),
+  ),
+);
 
-// React to it anywhere in the widget tree — no ZenView, no ZenProvider needed
+// React to it anywhere inside ZenRootScope
+final theme = ThemeController.of(context);
 ZenObserver(() => Icon(
-  ThemeController.to.isDark.value ? Icons.dark_mode : Icons.light_mode,
+  theme.isDark.value ? Icons.dark_mode : Icons.light_mode,
 ))
 
 // Access imperatively in callbacks
 ElevatedButton(
-  onPressed: () => ThemeController.to.toggleDark(),
+  onPressed: () => ThemeController.of(context).toggleDark(),
   child: const Text('Toggle Theme'),
 )
 ```
 
-> **Rule of thumb:** If a controller belongs to one route → `ZenProvider.create` + `ZenView`.
-> If a controller is truly app-wide → `Zen.put` + `.to` + `ZenObserver`.
+> **Rule of thumb:** If a controller belongs to one route → `ZenProvider.create` / `ZenProvider.scoped` + `ZenView`.
+> If a controller is app-wide → `ZenRootScope` + `of(context)` + `ZenObserver` (or `Zen.put` + `.to` when using the classic global facade).
 
 ### Infinite Scroll Pagination & Memory Limits
 
@@ -615,22 +625,24 @@ final pages = postsQuery.data.value ?? const [];
 if (index == pages.length - 1) postsQuery.fetchNextPage();
 ```
 
-### Global Query & Mutation Hooks (`Zen.isFetching`, `Zen.isMutating`)
+### App-Wide Query & Mutation Hooks (`isFetching`, `isMutating`)
 
-Show app-wide loading bars, spinners, or save overlays effortlessly without prop drilling:
+Show app-wide loading bars, spinners, or save overlays effortlessly without prop drilling. In `ZenRootScope` apps, read from `context.zenContainerRequired` (using `Zen.isFetching` reads `ZenContainer.global` and stays `false` for queries owned by a `ZenRootScope`):
 
 ```dart
-// Global progress bar at the top of the app
+final container = context.zenContainerRequired; // or use Zen.* with Zen.init()
+
+// Progress bar at the top of the app
 ZenObserver(() {
-  if (Zen.isFetching) {
+  if (container.isFetching) {
     return const LinearProgressIndicator();
   }
   return const SizedBox.shrink();
 })
 
-// Global save/busy indicator for mutations
+// Save/busy indicator for in-flight mutations
 ZenObserver(() {
-  if (Zen.isMutating) {
+  if (container.isMutating) {
     return const SavingBadge();
   }
   return const SizedBox.shrink();
@@ -640,15 +652,17 @@ ZenObserver(() {
 ### Optimistic Updates
 
 ```dart
-// Easy way — helpers handle rollback automatically
-final createPost = ZenMutation.listPut<Post>(
+// Inside a ZenController — container-bound, auto-tracked, automatic rollback
+late final createPost = listPutMutation<Post>(
   queryKey: 'posts',
   mutationFn: (post) => api.createPost(post),
   onError: (err, post) => logger.error('Create failed', err),
 );
+// Also available: listSetMutation, listRemoveMutation, putMutation, setMutation, removeMutation
+// (and static ZenMutation.listPut(..., container: container) outside controllers)
 
 // Advanced — full control
-final mutation = ZenMutation<User, UpdateArgs>(
+late final updateUser = mutation<User, UpdateArgs>(
   mutationFn: (args) => api.updateUser(args),
   onMutate: (args) {
     final previous = userQuery.data.value;
@@ -674,14 +688,17 @@ final chatQuery = ZenStreamQuery<List<Message>>(
 
 ## 🛠️ Advanced Features
 
-- **Global status hooks** — `Zen.isFetching` & `Zen.isMutating` for app-wide loading indicators with zero prop-drilling
+- **Container isolation & overrides** — `ZenRootScope` / `ZenRootScope.value` + `ZenOverride.value` / `.lazy` (with `container.unusedOverrides` auditing)
+- **Structured observability** — `ZenContainerObserver` hooks (`onScopeCreated`, `onScopeDisposed`, `onDependencyRegistered`, `onDependencyDeleted`, `onQueryError`, `onStreamQueryError`, `onMutationError`) for Crashlytics, Sentry, and analytics
+- **Container status hooks** — `container.isFetching` & `container.isMutating` (and global `Zen.isFetching` / `Zen.isMutating`) for loading indicators with zero prop-drilling
 - **Memory-bounded pagination** — `ZenInfiniteQuery.maxPages` caps RAM usage during long scroll sessions
-- **Filtered fetch status** — `Zen.queryCache.isFetching(tag: ...)` checks status for any subset of queries
+- **Filtered fetch status** — `container.queryCache.isFetching(tag: ...)` checks status for any subset of queries
+- **Split-brain debug diagnostics** — `ZenDependencyNotFoundException` detects `ZenContainer.global` ↔ `ZenRootScope` lookup mismatches in debug mode with exact container names and fixes
 - **Effects** — Automatic loading/error/success state management ([guide](https://github.com/sdegenaar/zenify/blob/main/doc/effects_usage_guide.md))
 - **Workers** — `ever`, `debounce`, `throttle`, `interval`, `condition` reactive handlers
 - **Computed values** — Auto-updating derived state
-- **Performance control** — Fine-grained: `ZenObserver` (reactive) or `ZenUpdater` (manual)
-- **DevTools** — Built-in scope/query inspector
+- **Performance control** — Fine-grained: `ZenObserver`, `ZenSelector`, `ZenListener`, or manual `ZenUpdater`
+- **DevTools** — Multi-container scope/query/mutation inspector
 
 ---
 
@@ -689,9 +706,13 @@ final chatQuery = ZenStreamQuery<List<Message>>(
 
 | Widget | Use When | Rebuilds On |
 |--------|----------|-------------|
+| **ZenRootScope** | Root container boundary for an app or widget test (`.value` for borrowed) | Container swap only |
+| **ZenProvider** | Scoped module or single controller (`.create` / `.scoped`) | Scope swap only |
+| **ZenRoute** | Need module/scope per route with optional loading/error UI | Route navigation |
 | **ZenView** | Building pages with controllers | Controller injected into `build()` |
-| **ZenRoute** | Need module/scope per route | Route navigation |
 | **ZenObserver** | Fine-grained reactive updates | `.obs()` value changes |
+| **ZenListener** | One-off UI side effects (toasts, dialogs, navigation) with `listenWhen` | **Never rebuilds `child`** |
+| **ZenSelector** | Watching a derived slice of immutable state (optional custom `equals`) | Selected slice changes only |
 | **ZenUpdater** | Manual control over rebuild timing | `controller.update()` call |
 | **ZenConsumer** | Access a controller, no rebuild | Never (manual) |
 | **ZenQueryConsumer** | Fetch data inline, no controller needed | Query state changes |
@@ -711,26 +732,31 @@ final chatQuery = ZenStreamQuery<List<Message>>(
 
 ```dart
 void main() {
-  Zen.init();
-
-  // Optional: configure logging
+  // Optional: configure logging & environment (strictly typed ZenEnvironment)
   ZenConfig.applyEnvironment(ZenEnvironment.development);
 
-  // Optional: set global query defaults via ZenQueryClient
-  Zen.put(
-    const ZenQueryClient(
-      defaultOptions: ZenQueryClientOptions(
-        queries: ZenQueryConfig(
-          staleTime: Duration(minutes: 5),
-          cacheTime: Duration(hours: 1),
-        ),
-      ),
+  runApp(
+    ZenRootScope(
+      onInit: (container) {
+        // Optional: set query defaults via ZenQueryClient
+        container.put(
+          const ZenQueryClient(
+            defaultOptions: ZenQueryClientOptions(
+              queries: ZenQueryConfig(
+                staleTime: Duration(minutes: 5),
+                cacheTime: Duration(hours: 1),
+              ),
+            ),
+          ),
+        );
+      },
+      child: const MyApp(),
     ),
   );
-
-  runApp(const MyApp());
 }
 ```
+
+> Using the classic global facade? Call `Zen.init(); Zen.put(const ZenQueryClient(...));` before `runApp(...)`.
 
 ---
 
@@ -888,9 +914,9 @@ void main() {
 Run the unified showcase application (`cd example && flutter run`) or explore individual demo directories:
 - [Interactive Showcase](example/lib/main.dart) — All features in a runnable gallery
 - [01 Counter](example/lib/demos/01_counter) — Simple reactive 3-step pattern
-- [02 Reactivity](example/lib/demos/02_reactivity) — Observable values, fine-grained `ZenObserver`, and Workers
+- [02 Reactivity](example/lib/demos/02_reactivity) — Observable values, `ZenObserver`, `ZenListener`, `ZenSelector` (with live rebuild counters), and Workers
 - [03 Effects](example/lib/demos/03_effects) — ZenEffects async lifecycle management
-- [04 Scopes & DI](example/lib/demos/04_scopes_and_di) — Canonical GoRouter ShellRoute and standard Navigator DI
+- [04 Scopes & DI](example/lib/demos/04_scopes_and_di) — Side-by-side `ZenRootScope` isolation (`ZenOverride.value`, `ZenRootScope.value`, live `ZenContainerObserver` feed), GoRouter `ShellRoute`, and Navigator DI
 - [05 ZenQuery](example/lib/demos/05_zen_query) — Query caching, invalidation, mutations, infinite & stream queries, batch cache operations (`ZenQueryFilter`)
 - [06 Offline & Sync](example/lib/demos/06_offline_and_sync) — SharedPreferences ZenStorage, mutation queue & network simulator
 - [07 Case Studies](example/lib/demos/07_case_studies) — Complete Todo and E-Commerce applications
