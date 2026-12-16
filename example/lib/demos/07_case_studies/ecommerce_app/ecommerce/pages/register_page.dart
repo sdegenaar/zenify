@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:zenify/zenify.dart';
 import '../controllers/register_controller.dart';
 import '../routes/app_routes.dart';

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:zenify/zenify.dart';
 
 /// Navigation service that manages breadcrumbs and navigation state

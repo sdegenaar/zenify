@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:zenify/zenify.dart';
 import '../../../shared/models/department.dart';
 import '../../../shared/widgets/debug_dialog.dart';

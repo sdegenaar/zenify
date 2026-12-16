@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../shared/models/product_model.dart';
 
 /// Widget for displaying a product card in a grid

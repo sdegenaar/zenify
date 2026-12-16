@@ -1,5 +1,5 @@
 import 'ecommerce/modules/app_module.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:zenify/zenify.dart';
 import 'ecommerce/pages/splash_page.dart';
 import 'ecommerce/routes/app_routes.dart';

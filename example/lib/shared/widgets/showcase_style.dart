@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Centralized style and color utilities for the Zenify Showcase app.
 /// Ensures perfect WCAG AA contrast in both Light Mode and Dark Mode.
