@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Zenify</h1>
-  <p><em>The state management framework that works the way Flutter works.</em></p>
-  <p><b>Zero-Singleton Containers • Automatic Query Caching • Scoped DI with Auto-Disposal • Offline-First • No Code Generation</b></p>
+  <p><em>GetX-level ergonomics. Riverpod-grade isolation. TanStack Query built in.</em></p>
+  <p><b>Zero-Singleton Containers • Scoped DI & Auto-Disposal • Query Caching & Offline Sync • Zero Dependencies • No Codegen</b></p>
 </div>
 
 [![pub package](https://img.shields.io/pub/v/zenify.svg)](https://pub.dev/packages/zenify)
@@ -10,10 +10,10 @@
 [![codecov](https://codecov.io/gh/sdegenaar/zenify/branch/main/graph/badge.svg)](https://codecov.io/gh/sdegenaar/zenify)
 [![license: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Zenify is a complete Flutter state management framework with instantiable `ZenContainer` isolation, a built-in TanStack Query engine, offline-first resilience, and hierarchical dependency injection — with zero boilerplate, zero third-party dependencies, and no code generation.**
+**Zenify `v3.0` is a complete, tree-scoped Flutter state management framework** uniting instantiable `ZenContainer` isolation (`ZenRootScope`), hierarchical DI with declarative `ZenOverride`s, structured `ZenContainerObserver` telemetry, fine-grained reactivity (`ZenObserver`, `ZenListener`, `ZenSelector`), and a native TanStack-style async & offline query engine — with **zero third-party dependencies**, **zero `material.dart` coupling**, **no code generation**, and **100% line coverage**.
 
 ```dart
-// Zero-singleton root container with declarative overrides & observability
+// 1. Isolated root container — zero global singletons, auto-disposed on unmount
 runApp(
   ZenRootScope(
     storage: myStorage,
@@ -23,34 +23,23 @@ runApp(
   ),
 );
 
-// Hierarchical DI with automatic cleanup (non-nullable find!)
-scope.put<UserService>(UserService());
-final service = scope.find<UserService>();
-
-// Reactive state, zero-rebuild side effects & leaf slice selection
-final count = 0.obs();
-ZenObserver(() => Text('${count.value}'))  // Auto-rebuilds
-ZenListener<String?>(listen: errorMsg, listener: (ctx, msg) => showToast(ctx, msg!), child: body)
-ZenSelector<User, String>(rx: user, selector: (u) => u.name, builder: (_, name) => Text(name))
-
-// Infinite scroll — automatic page management with memory bounds
-final feed = ZenInfiniteQuery<PostPage>(
-  queryKey: 'feed',
-  maxPages: 5,                    // Cap pages in RAM, evicts oldest
-  initialPageParam: 1,
-  infiniteFetcher: (page, _) => api.getPosts(page: page),
-  getNextPageParam: (lastPage, all) => lastPage.hasMore ? all.length + 1 : null,
+// 2. Parallel-safe widget tests — override root or deep route deps, zero Zen.reset()
+await tester.pumpWidget(
+  ZenRootScope(
+    modules: [AppModule()],
+    overrides: [ZenOverride.value<ApiClient>(FakeApiClient())],
+    child: const MyApp(),
+  ),
 );
 
-feed.fetchNextPage();             // append next page
-feed.hasNextPage.value            // know when to stop
-feed.isFetchingNextPage.value     // drive your loading footer
-feed.data.value                   // all pages, reactive
+// 3. Fine-grained UI — auto-tracking, zero-rebuild side effects, leaf slice selection
+ZenObserver(() => Text('${controller.count.value}'))
+ZenListener<String?>(listen: ctrl.error, listener: (ctx, msg) => showToast(ctx, msg!), child: body)
+ZenSelector<User, String>(rx: ctrl.user, selector: (u) => u.name, builder: (_, name) => Text(name))
 
-// Reactive fetch/mutation status — container-scoped or global facade
-context.zenContainerRequired.isFetching // inside ZenRootScope apps
-Zen.isFetching                          // when using the global Zen.* facade
-Zen.isMutating                          // true if ANY mutation is in-flight
+// 4. Built-in server state — caching, SWR, pagination, offline queue & optimistic rollback
+late final feedQuery = query<List<Post>>(queryKey: 'feed', fetcher: (_) => api.getPosts());
+late final addPost   = listPutMutation<Post>(queryKey: 'feed', mutationFn: api.createPost);
 ```
 
 ---
@@ -101,30 +90,40 @@ This is what TanStack Query brought to the web. Zenify brings it to Flutter — 
 
 ---
 
-## 🏛️ Built on Flutter's Foundations — No Hidden Global Magic
+## 🏛️ Built on Flutter's Foundations — Zero Hidden Global Magic
 
-This isn't just a design goal — it's enforced throughout the entire framework.
+Every engineering constraint senior Flutter teams care about is built into the core:
 
-**Scoped DI** resolves dependencies by walking Flutter's native `InheritedWidget` tree. There is no mutable `currentScope` global pointer that changes on every navigation event.
+- **Instantiable `ZenContainer` isolation:** Root scopes, child scope registries, `ZenQueryCache`, `ZenMutationQueue`, lifecycle observers, and active fetch/mutation counters all live on an instantiable `ZenContainer` bound via `ZenRootScope`. Mount side-by-side app trees or run parallel widget tests with **zero global singletons** and **zero `Zen.reset()`**. *(Existing `Zen.*` calls still work cleanly as a thin facade over `ZenContainer.global` for incremental migration.)*
+- **Widget-tree DI & automatic disposal:** `ZenRoute` and `ZenProvider` resolve dependencies by walking Flutter's native `InheritedWidget` tree and dispose modules, controllers, workers, and scoped queries on `State.dispose()` — no mutable `currentScope` pointer and no `GetMaterialApp` lock-in.
+- **Declarative overrides & observability:** Swap root or deep route dependencies in tests with `ZenOverride.value` / `.lazy` (without editing production modules), and forward every scope, query, stream, and mutation error to Crashlytics or Sentry from one `ZenContainerObserver`.
+- **Native `ValueNotifier` reactivity:** `.obs()`, lazy glitch-free `RxComputed`, `Rx.batch()`, `ZenObserver`, `ZenListener`, and `ZenSelector` build directly on Flutter's `ValueNotifier` / `ValueListenable` — **zero third-party dependencies**, **zero `material.dart` imports**, and **100% line coverage** enforced in CI.
+- **Self-diagnosing mistakes:** In debug mode, `ZenDependencyNotFoundException` automatically detects split-brain lookups between `ZenContainer.global` (`Zen.find` / `.to`) and active `ZenRootScope` containers and prints the exact container name and fix.
 
-**Controller lifecycle** is tied directly to `State.dispose()`. When the widget leaves the tree, the controller is disposed — no framework-level singleton registry involved.
+### How Zenify v3 Compares
 
-**Query cache** supports both global queries and `ZenRoute`-scoped queries. Scoped queries automatically dispose and evict their cached data and tags when their scope leaves the tree.
+Every major Flutter state solution makes deliberate trade-offs. Zenify is built for teams that want **Riverpod-grade isolation** and **TanStack Query caching** without **codegen or Bloc ceremony**:
 
-**Reactivity** (`.obs()`, `ZenObserver`, `ZenUpdater`) is built on Flutter's `ValueNotifier` and plain Dart objects with stack-safe dependency tracking — zero third-party dependencies and zero `material.dart` coupling.
-
-The result: what you see in your widget tree is *exactly* what resolves your dependencies. Zenify is predictable, deeply linkable, and fully `BuildContext`-safe from the ground up — not as a documented limitation, but as an architectural guarantee.
+| Capability | Zenify v3 | Riverpod | Bloc / Cubit | GetX |
+|---|---|---|---|---|
+| **Zero-singleton container isolation** | ✅ `ZenRootScope` / `ZenContainer` | ✅ `ProviderScope` / `ProviderContainer` | ✅ Widget-tree `BlocProvider` | ❌ Global singleton map |
+| **Declarative test overrides (no `reset()`)** | ✅ `ZenOverride.value` / `.lazy` | ✅ `overrideWithValue` / `overrideWith` | ⚠️ Per-widget `BlocProvider.value` | ❌ Manual global swap + `Get.reset()` |
+| **Structured error & lifecycle observers** | ✅ `ZenContainerObserver` | ✅ `ProviderObserver` | ✅ `BlocObserver` | ❌ Ad-hoc logging |
+| **Zero-rebuild side effects & slice selectors** | ✅ `ZenListener`, `ZenSelector` | ✅ `ref.listen`, `.select()` | ✅ `BlocListener`, `BlocSelector` | ❌ Workers only |
+| **Built-in query cache, SWR & offline queue** | ✅ `ZenQuery`, `ZenInfiniteQuery`, `ZenMutationQueue` | ⚠️ Manual / external packages | ❌ Manual / external packages | ❌ None |
+| **No code generation (`build_runner`)** | ✅ Zero codegen | ⚠️ Optional (recommended in v2/v3) | ✅ Zero codegen | ✅ Zero codegen |
+| **No router / `MaterialApp` lock-in** | ✅ Pure `widgets.dart`, any router | ✅ Pure `widgets.dart`, any router | ✅ Pure `widgets.dart`, any router | ❌ `GetMaterialApp` ecosystem |
+| **Zero third-party runtime dependencies** | ✅ `flutter` SDK only | ❌ External deps | ❌ External deps | ✅ Minimal |
 
 ---
 
 > **Upgrading from v2.x to v3.0.0?** `Zen.*` remains fully supported as a facade over `ZenContainer.global`; adopting `ZenRootScope` is incremental.
 > [V3.0.0 Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v3_0_0.md)
 
-> **Coming from GetX?** The `.obs()` reactive syntax and DI verbs (`put`, `find`, `delete`) will feel familiar. Most migration is mechanical.
+> **Coming from GetX?** Keep the terse `.obs()` + controller ergonomics while upgrading to tree-scoped isolation, `ZenOverride`, and `ZenQuery`.
 > [GetX Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_guide.md)
 
-> **Upgrading from V1?** The only mechanical change is adding a `controller` parameter to every `ZenView.build()` override.
-> [V2 Migration →](#️-migrating-from-v1)
+> **Still on V1?** [V1 → V2 Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v2_0_0.md)
 
 ---
 
@@ -319,7 +318,63 @@ class CartPage extends ZenView<CartController> {
 
 ## 🔥 Core Features
 
-### 1. Smart Async State (ZenQuery)
+### 1. Isolated Containers, Overrides & Observers (New in v3.0)
+
+Wrap your app (or widget test) in `ZenRootScope` to bind an isolated `ZenContainer` into the tree. Every scope, query cache, offline mutation queue, and active counter stays completely private to that tree.
+
+```dart
+// Production root — owned container auto-disposed on unmount
+runApp(
+  ZenRootScope(
+    storage: SharedPreferencesStorage(),
+    modules: [AppModule()],
+    observers: [TelemetryObserver()],
+    child: const MyApp(),
+  ),
+);
+
+// Borrowed external container — survives widget unmount/remount (never auto-disposed)
+ZenRootScope.value(
+  container: sharedContainer,
+  child: const EmbeddedFeature(),
+);
+```
+
+**Global error & lifecycle telemetry in one class** (`ZenContainerObserver` — isolated so observer bugs never crash your app):
+
+```dart
+class TelemetryObserver extends ZenContainerObserver {
+  @override
+  void onQueryError(ZenQuery query, Object error, StackTrace stack) {
+    crashlytics.recordError(error, stack, reason: 'Query ${query.queryKey}');
+  }
+
+  @override
+  void onStreamQueryError(ZenStreamQuery query, Object error, StackTrace stack) {
+    crashlytics.recordError(error, stack, reason: 'Stream ${query.queryKey}');
+  }
+
+  @override
+  void onMutationError(ZenMutation mutation, Object error, StackTrace stack) {
+    crashlytics.recordError(error, stack, reason: 'Mutation ${mutation.mutationKey}');
+  }
+}
+```
+
+**Declarative overrides for tests & feature flags** — intercept both root services and dependencies registered inside nested `ZenRoute` / `ZenProvider.create` / `ZenProvider.scoped` modules without touching production code:
+
+```dart
+ZenRootScope(
+  modules: [AppModule()],
+  overrides: [
+    ZenOverride.value<ApiClient>(FakeApiClient()),
+    ZenOverride.lazy<PaymentGateway>(() => FakePaymentGateway()),
+  ],
+  child: const MyApp(),
+)
+```
+
+### 2. Smart Async State (ZenQuery)
 
 React Query patterns built on the reactive system. Say goodbye to manual `isLoading` flags.
 
@@ -390,7 +445,7 @@ ZenQueryBuilder<User>(
 
 [See ZenQuery Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/zen_query_guide.md)
 
-### 2. Offline-First Resilience
+### 3. Offline-First Resilience
 
 Offline support isn't a plugin you add. It's how Zenify's query engine is architected. Queries return stale data from disk instantly while fetching fresh data in the background. Mutations that fail when offline are queued, persisted, and automatically replayed when the connection returns.
 
@@ -420,7 +475,7 @@ final createPost = ZenMutation<Post, Post>(
 
 [See Offline Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/offline_guide.md)
 
-### 3. ZenView — Pages, Screens & Widgets
+### 4. ZenView — Pages, Screens & Widgets
 
 By extending `ZenView<T>`, the controller is injected directly into `build()`. No `context.read<T>()`, no `BlocBuilder`, no `ref.watch()`. The controller arrives as a typed parameter — see the [Quick Start](#-quick-start-30-seconds) above for the full Register → Consume → React pattern.
 
@@ -453,7 +508,7 @@ controller.productsQuery.when(
 | Single route controller (needs parent deps) | `ZenProvider.scoped<T>(create: (scope) => T(scope.find()), child: ...)` |
 | Classic global singleton (incremental/prototyping) | `Zen.put<T>(...)` after `Zen.init()` |
 
-### 4. Hierarchical DI with Auto-Cleanup
+### 5. Hierarchical DI with Auto-Cleanup
 
 Organize dependencies naturally with **feature-based modules** and parent-child scopes.
 
@@ -496,32 +551,40 @@ ZenRoute(
 
 [See Hierarchical Scopes Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/hierarchical_scopes_guide.md)
 
-### 5. Zero-Boilerplate Reactivity
+### 6. Zero-Boilerplate Reactivity (`ZenObserver`, `ZenListener`, `ZenSelector`)
 
-Reactive system built on Flutter's `ValueNotifier`. Simple, fast, no magic.
+Reactive system built directly on Flutter's `ValueNotifier` — works natively with `Rx<T>`, `RxComputed<T>`, `query.data`, `query.status`, or any Flutter `ValueListenable<T>`.
 
 ```dart
 class TodoController extends ZenController {
   final todos = <Todo>[].obs();
   final filter = Filter.all.obs();
 
-  List<Todo> get filteredTodos {
-    switch (filter.value) {
-      case Filter.active: return todos.where((t) => !t.done).toList();
-      case Filter.completed: return todos.where((t) => t.done).toList();
-      default: return todos.toList();
-    }
-  }
+  // Lazy, push-pull derived state (recomputes once per Rx.batch())
+  late final activeCount = obsComputed(() => todos.where((t) => !t.done).length);
 
   void addTodo(String title) => todos.add(Todo(title));
 }
 
-// In UI — automatic, minimal rebuilds
-ZenObserver(() => Text('${controller.todos.length} todos'))
-ZenObserver(() => ListView.builder(
-  itemCount: controller.filteredTodos.length,
-  itemBuilder: (context, i) => TodoItem(controller.filteredTodos[i]),
-))
+// 1. ZenObserver — auto-tracks every Rx accessed inside the builder
+ZenObserver(() => Text('${controller.activeCount.value} remaining'))
+
+// 2. ZenListener — one-off UI side effects with BuildContext, ZERO child rebuilds
+ZenListener<String?>(
+  listen: controller.errorMessage,
+  listenWhen: (prev, curr) => curr != null && curr != prev,
+  listener: (context, message) => ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(message!)),
+  ),
+  child: const TodoBody(), // never rebuilt when errorMessage changes
+)
+
+// 3. ZenSelector — rebuilds strictly when the selected slice changes
+ZenSelector<UserProfile, String>(
+  rx: controller.profile,
+  selector: (profile) => profile.displayName,
+  builder: (context, name) => Text(name),
+)
 ```
 
 **For manual/selective rebuilds**, use `ZenUpdater`:
@@ -808,42 +871,19 @@ void main() {
 
 ---
 
-## ⬆️ Migrating from V1
+## ⬆️ Upgrading to v3.0.0
 
-V2 has several breaking changes. The most impactful is mechanical:
+Existing `Zen.*` apps (`Zen.init()`, `Zen.put()`, `Zen.find()`) keep working via `ZenContainer.global` so you can adopt `ZenRootScope` incrementally. Only three targeted breaking changes apply:
 
-```dart
-// ❌ V1 — magic getter, global registry
-class CartPage extends ZenView<CartController> {
-  @override
-  Widget build(BuildContext context) {
-    return Text('${controller.totalItems}');
-  }
-}
-
-// ✅ V2 — explicit injection, tree-bound
-class CartPage extends ZenView<CartController> {
-  const CartPage({super.key});
-
-  @override
-  Widget build(BuildContext context, CartController controller) {
-    return Text('${controller.totalItems}');
-  }
-}
-```
-
-**Full change summary:**
-
-| V1 | V2 | Impact |
+| Change in v3.0.0 | Before (v2.x) | After (v3.0.0) |
 |---|---|---|
-| `build(BuildContext context)` + magic getter | `build(BuildContext context, T controller)` | **Breaking** — compiler enforces it |
-| `ZenScopeWidget` / `ZenScopeWidget.create` | `ZenProvider` / `ZenProvider.create` | **Breaking** — rename |
-| `ZenControllerScope<T>()` | **Removed** — use `ZenProvider.create<T>()` | **Breaking** — must migrate |
-| `initController` override on `ZenView` | **Removed** — use `ZenProvider.create` at callsite | **Breaking** — must migrate |
-| `ZenBuilder<T>` | `ZenUpdater<T>` — fully renamed | **Breaking** — rename required |
-| Global `Zen.put` for UI controllers | `ZenProvider` scope — no global fallback | Architectural shift |
+| **Non-nullable `scope.find<T>()`** | `scope.find<Api>()!` / `scope.find<Opt>()` | `scope.find<Api>()` / `scope.findOrNull<Opt>()` |
+| **Typed environment config** | `ZenConfig.applyEnvironment('prod')` | `ZenConfig.applyEnvironment(ZenEnvironment.production)` |
+| **Pruned `v2.6.0` deprecations** | `ZenConfig.strictMode`, `ZenSubscription`, `RxResult`, `RxLogger`, `try*` | Direct methods with `try`/`catch`, `ZenWorker`, `ZenLogger` |
 
-[Full V2 Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v2_0_0.md)
+- [V3.0.0 Migration Guide (with one-line scan command & `ZenRootScope` checklist) →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v3_0_0.md)
+- [Coming from GetX? Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_guide.md)
+- [Upgrading from V1? V2 Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v2_0_0.md)
 
 ---
 
@@ -978,7 +1018,7 @@ flutter pub add zenify
 - Need offline support? → [Offline Guide](https://github.com/sdegenaar/zenify/blob/main/doc/offline_guide.md)
 - Using GoRouter? → [GoRouter Integration](https://github.com/sdegenaar/zenify/blob/main/doc/gorouter_guide.md)
 - Coming from GetX? → [Migration Guide](https://github.com/sdegenaar/zenify/blob/main/doc/migration_guide.md)
-- Upgrading from V1? → [V2 Migration](#️-migrating-from-v1)
+- Upgrading from v2.x? → [V3.0.0 Migration Guide](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v3_0_0.md)
 - Building something complex? → [Hierarchical Scopes Guide](https://github.com/sdegenaar/zenify/blob/main/doc/hierarchical_scopes_guide.md)
 - Setting up tests? → [Testing Guide](https://github.com/sdegenaar/zenify/blob/main/doc/testing_guide.md)
 
