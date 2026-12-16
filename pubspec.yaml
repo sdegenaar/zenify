@@ -1,5 +1,5 @@
 name: zenify
-description: "Complete state management for Flutter — hierarchical dependency injection, intelligent async caching, and offline-first resilience. Zero boilerplate, automatic cleanup."
+description: "Flutter state management with isolated containers, scoped DI, TanStack-style query caching, and offline-first sync. Zero third-party dependencies and no code generation."
 
 version: 3.0.0
 homepage: https://github.com/sdegenaar/zenify
