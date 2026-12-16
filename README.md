@@ -1,6 +1,6 @@
 <div align="center">
   <h1>Zenify</h1>
-  <p><em>GetX-level ergonomics. Riverpod-grade isolation. TanStack Query built in.</em></p>
+  <p><em>The state management framework that works the way Flutter works.</em></p>
   <p><b>Zero-Singleton Containers • Scoped DI & Auto-Disposal • Query Caching & Offline Sync • Zero Dependencies • No Codegen</b></p>
 </div>
 
@@ -95,25 +95,10 @@ This is what TanStack Query brought to the web. Zenify brings it to Flutter — 
 Every engineering constraint senior Flutter teams care about is built into the core:
 
 - **Instantiable `ZenContainer` isolation:** Root scopes, child scope registries, `ZenQueryCache`, `ZenMutationQueue`, lifecycle observers, and active fetch/mutation counters all live on an instantiable `ZenContainer` bound via `ZenRootScope`. Mount side-by-side app trees or run parallel widget tests with **zero global singletons** and **zero `Zen.reset()`**. *(Existing `Zen.*` calls still work cleanly as a thin facade over `ZenContainer.global` for incremental migration.)*
-- **Widget-tree DI & automatic disposal:** `ZenRoute` and `ZenProvider` resolve dependencies by walking Flutter's native `InheritedWidget` tree and dispose modules, controllers, workers, and scoped queries on `State.dispose()` — no mutable `currentScope` pointer and no `GetMaterialApp` lock-in.
+- **Widget-tree DI & automatic disposal:** `ZenRoute` and `ZenProvider` resolve dependencies by walking Flutter's native `InheritedWidget` tree and dispose modules, controllers, workers, and scoped queries on `State.dispose()` — no mutable `currentScope` pointer and no custom `MaterialApp` or router lock-in.
 - **Declarative overrides & observability:** Swap root or deep route dependencies in tests with `ZenOverride.value` / `.lazy` (without editing production modules), and forward every scope, query, stream, and mutation error to Crashlytics or Sentry from one `ZenContainerObserver`.
 - **Native `ValueNotifier` reactivity:** `.obs()`, lazy glitch-free `RxComputed`, `Rx.batch()`, `ZenObserver`, `ZenListener`, and `ZenSelector` build directly on Flutter's `ValueNotifier` / `ValueListenable` — **zero third-party dependencies**, **zero `material.dart` imports**, and **100% line coverage** enforced in CI.
 - **Self-diagnosing mistakes:** In debug mode, `ZenDependencyNotFoundException` automatically detects split-brain lookups between `ZenContainer.global` (`Zen.find` / `.to`) and active `ZenRootScope` containers and prints the exact container name and fix.
-
-### How Zenify v3 Compares
-
-Every major Flutter state solution makes deliberate trade-offs. Zenify is built for teams that want **Riverpod-grade isolation** and **TanStack Query caching** without **codegen or Bloc ceremony**:
-
-| Capability | Zenify v3 | Riverpod | Bloc / Cubit | GetX |
-|---|---|---|---|---|
-| **Zero-singleton container isolation** | ✅ `ZenRootScope` / `ZenContainer` | ✅ `ProviderScope` / `ProviderContainer` | ✅ Widget-tree `BlocProvider` | ❌ Global singleton map |
-| **Declarative test overrides (no `reset()`)** | ✅ `ZenOverride.value` / `.lazy` | ✅ `overrideWithValue` / `overrideWith` | ⚠️ Per-widget `BlocProvider.value` | ❌ Manual global swap + `Get.reset()` |
-| **Structured error & lifecycle observers** | ✅ `ZenContainerObserver` | ✅ `ProviderObserver` | ✅ `BlocObserver` | ❌ Ad-hoc logging |
-| **Zero-rebuild side effects & slice selectors** | ✅ `ZenListener`, `ZenSelector` | ✅ `ref.listen`, `.select()` | ✅ `BlocListener`, `BlocSelector` | ❌ Workers only |
-| **Built-in query cache, SWR & offline queue** | ✅ `ZenQuery`, `ZenInfiniteQuery`, `ZenMutationQueue` | ⚠️ Manual / external packages | ❌ Manual / external packages | ❌ None |
-| **No code generation (`build_runner`)** | ✅ Zero codegen | ⚠️ Optional (recommended in v2/v3) | ✅ Zero codegen | ✅ Zero codegen |
-| **No router / `MaterialApp` lock-in** | ✅ Pure `widgets.dart`, any router | ✅ Pure `widgets.dart`, any router | ✅ Pure `widgets.dart`, any router | ❌ `GetMaterialApp` ecosystem |
-| **Zero third-party runtime dependencies** | ✅ `flutter` SDK only | ❌ External deps | ❌ External deps | ✅ Minimal |
 
 ---
 

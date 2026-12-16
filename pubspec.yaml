@@ -1,5 +1,5 @@
 name: zenify
-description: "Flutter state management with isolated containers, scoped DI, TanStack-style query caching, and offline-first sync. Zero third-party dependencies and no code generation."
+description: "Flutter state management with isolated containers, scoped DI, automatic query caching, and offline-first sync. Zero third-party dependencies and no code generation."
 
 version: 3.0.0
 homepage: https://github.com/sdegenaar/zenify
