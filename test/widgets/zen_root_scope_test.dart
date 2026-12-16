@@ -853,5 +853,128 @@ void main() {
       if (!mut.isDisposed) mut.dispose();
       if (!sq.isDisposed) sq.dispose();
     });
+
+    testWidgets(
+        'ZenRootScope.of and maybeOf support listen: false in initState without subscribing to container swaps',
+        (tester) async {
+      final c1 = ZenContainer(name: 'C1');
+      final c2 = ZenContainer(name: 'C2');
+      addTearDown(() {
+        c1.dispose();
+        c2.dispose();
+      });
+
+      var listeningBuilds = 0;
+      var nonListeningBuilds = 0;
+      ZenContainer? initContainerFromOf;
+      ZenContainer? initContainerFromMaybeOf;
+      ZenContainer? callbackContainer;
+
+      final probeTree = Column(
+        children: [
+          _RootScopeListenProbe(
+            listen: true,
+            onBuild: () => listeningBuilds++,
+          ),
+          _RootScopeListenProbe(
+            listen: false,
+            onInit: (context) {
+              initContainerFromOf = ZenRootScope.of(context, listen: false);
+              initContainerFromMaybeOf =
+                  ZenRootScope.maybeOf(context, listen: false);
+            },
+            onBuild: () => nonListeningBuilds++,
+            onPressed: (context) {
+              callbackContainer = ZenRootScope.of(context, listen: false);
+            },
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenRootScope.value(container: c1, child: probeTree),
+        ),
+      );
+
+      expect(initContainerFromOf, same(c1));
+      expect(initContainerFromMaybeOf, same(c1));
+      expect(listeningBuilds, 1);
+      expect(nonListeningBuilds, 1);
+
+      // Swap container: listen: true rebuilds, listen: false does NOT.
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenRootScope.value(container: c2, child: probeTree),
+        ),
+      );
+
+      expect(listeningBuilds, 2);
+      expect(nonListeningBuilds, 1);
+
+      await tester.tap(find.text('RootAction'));
+      await tester.pump();
+      expect(callbackContainer, same(c2));
+
+      // Outside ZenRootScope: listen: false returns null / throws ZenScopeNotFoundException
+      ZenContainer? missing;
+      Object? caught;
+      await tester.pumpWidget(
+        TestApp(
+          home: Builder(
+            builder: (context) {
+              missing = ZenRootScope.maybeOf(context, listen: false);
+              try {
+                ZenRootScope.of(context, listen: false);
+              } catch (e) {
+                caught = e;
+              }
+              return const Text('OutsideRoot');
+            },
+          ),
+        ),
+      );
+
+      expect(missing, isNull);
+      expect(caught, isA<ZenScopeNotFoundException>());
+    });
   });
+}
+
+class _RootScopeListenProbe extends StatefulWidget {
+  final bool listen;
+  final void Function(BuildContext context)? onInit;
+  final VoidCallback onBuild;
+  final void Function(BuildContext context)? onPressed;
+
+  const _RootScopeListenProbe({
+    required this.listen,
+    this.onInit,
+    required this.onBuild,
+    this.onPressed,
+  });
+
+  @override
+  State<_RootScopeListenProbe> createState() => _RootScopeListenProbeState();
+}
+
+class _RootScopeListenProbeState extends State<_RootScopeListenProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit?.call(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    widget.onBuild();
+    final container = ZenRootScope.of(context, listen: widget.listen);
+    if (widget.onPressed != null) {
+      return TestButton(
+        onPressed: () => widget.onPressed!(context),
+        child: const Text('RootAction'),
+      );
+    }
+    return Text('container=${container.name}');
+  }
 }

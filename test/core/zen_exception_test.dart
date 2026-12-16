@@ -160,18 +160,23 @@ void main() {
       expect(ex.toString(), contains('premium'));
     });
 
-    test('suggestion includes tag when provided', () {
+    test('suggestion includes tag and optional findOrNull hint when provided',
+        () {
       final ex = ZenDependencyNotFoundException(
           typeName: 'T', scopeName: 'Root', tag: 'premium');
       final str = ex.toString();
-      expect(str, contains("tag: 'premium'"));
+      expect(str, contains("Zen.put(T(), tag: 'premium');"));
+      expect(str, contains("findOrNull<T>(tag: 'premium')"));
+      expect(str, contains("context.findInScopeOrNull<T>(tag: 'premium')"));
     });
 
-    test('suggestion without tag', () {
+    test('suggestion without tag includes optional findOrNull hint', () {
       final ex = ZenDependencyNotFoundException(
           typeName: 'MyService', scopeName: 'Root');
       final str = ex.toString();
       expect(str, contains('Zen.put(MyService())'));
+      expect(str, contains('findOrNull<MyService>()'));
+      expect(str, contains('context.findInScopeOrNull<MyService>()'));
     });
 
     test('includes containerName and customSuggestion when provided', () {
@@ -348,7 +353,91 @@ void main() {
             allOf(
               contains('Container: TenantA'),
               contains('scope.put(_DiagLazyService());'),
+              contains('findOrNull<_DiagLazyService>()'),
+              contains('context.findInScopeOrNull<_DiagLazyService>()'),
               isNot(contains('TenantB')),
+              isNot(contains('Zen.put(')),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test(
+        'non-root global scope miss suggests scope registration and findOrNull instead of Zen.put',
+        () {
+      Zen.reset();
+      addTearDown(Zen.reset);
+
+      final namedScope = ZenScope(name: 'CheckoutScope');
+      final unnamedScope = ZenScope();
+      addTearDown(() {
+        namedScope.dispose();
+        unnamedScope.dispose();
+      });
+
+      expect(
+        () => namedScope.find<_DiagLazyService>(),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            allOf(
+              contains(
+                "Register _DiagLazyService in 'CheckoutScope' (or a parent scope) via scope.put(_DiagLazyService());",
+              ),
+              contains('findOrNull<_DiagLazyService>()'),
+              contains('context.findInScopeOrNull<_DiagLazyService>()'),
+              isNot(contains('Zen.put(')),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        () => unnamedScope.find<_DiagLazyService>(tag: 'opt'),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            allOf(
+              contains(
+                "Register _DiagLazyService in this scope (or a parent scope) via scope.put(_DiagLazyService(), tag: 'opt');",
+              ),
+              contains("findOrNull<_DiagLazyService>(tag: 'opt')"),
+              contains(
+                  "context.findInScopeOrNull<_DiagLazyService>(tag: 'opt')"),
+              isNot(contains('Zen.put(')),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test(
+        'non-root child scope miss under custom ZenContainer suggests scope/parent/ZenRootScope and findOrNull',
+        () {
+      Zen.reset();
+      addTearDown(Zen.reset);
+
+      final appContainer = ZenContainer(name: 'OrdersApp');
+      final childScope = appContainer.createScope(name: 'OrderScope');
+      addTearDown(appContainer.dispose);
+
+      expect(
+        () => childScope.find<_DiagLazyService>(tag: 'vip'),
+        throwsA(
+          isA<ZenDependencyNotFoundException>().having(
+            (e) => e.toString(),
+            'toString',
+            allOf(
+              contains('Container=OrdersApp'),
+              contains(
+                "Register _DiagLazyService in 'OrderScope' (or a parent scope / ZenRootScope) via scope.put(_DiagLazyService(), tag: 'vip');",
+              ),
+              contains("findOrNull<_DiagLazyService>(tag: 'vip')"),
+              contains(
+                  "context.findInScopeOrNull<_DiagLazyService>(tag: 'vip')"),
               isNot(contains('Zen.put(')),
             ),
           ),

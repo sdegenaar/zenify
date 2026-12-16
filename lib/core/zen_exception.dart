@@ -198,11 +198,20 @@ class ZenDependencyNotFoundException extends ZenException {
             if (tag != null) 'Tag': tag,
           },
           suggestion: customSuggestion ??
-              (tag != null
-                  ? 'Zen.put($typeName(), tag: \'$tag\');'
-                  : 'Zen.put($typeName());'),
+              _defaultSuggestion(typeName: typeName, tag: tag),
           docLink: 'https://github.com/sdegenaar/zenify#dependency-injection',
         );
+
+  static String _defaultSuggestion({
+    required String typeName,
+    String? tag,
+  }) {
+    final tagSuffix = tag != null ? ", tag: '$tag'" : '';
+    final tagArg = tag != null ? "tag: '$tag'" : '';
+    return 'Zen.put($typeName()$tagSuffix); — '
+        'or if $typeName is optional, use findOrNull<$typeName>($tagArg) '
+        'or context.findInScopeOrNull<$typeName>($tagArg).';
+  }
 
   @override
   String get icon => '❌';

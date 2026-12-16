@@ -10,23 +10,33 @@ Zenify `v3.0.0` introduces **instantiable container isolation** (`ZenContainer` 
 
 ### 1.1 `ZenScope.find<T>()` is now non-nullable `T`
 
-> **Watch out for silent runtime exceptions in apps that don't treat analyzer warnings as errors:** Code like `final x = scope.find<Opt>(); if (x != null)` or `scope.find<Opt>() ?? fallback` **still compiles** (Dart only emits `unnecessary_null_comparison` / `dead_null_aware_expression` *warnings*) and will throw `ZenDependencyNotFoundException` at runtime if `Opt` is missing.
+> **Watch out for silent runtime exceptions (including a zero-warning `?.find<T>()` blind spot):**
+> - **Zero analyzer warnings (even with warnings-as-errors):** Null-aware receiver chains like `ZenProvider.maybeOf(context)?.find<T>()` or `context.zenScope?.find<T>()` produce **no analyzer warning at all**, because `?.` keeps the expression type `T?`. At runtime in `v3.0.0`, whenever the scope exists without `T`, `.find<T>()` throws `ZenDependencyNotFoundException`.
+> - **Warning-only patterns:** Code like `final x = scope.find<Opt>(); if (x != null)` or `scope.find<Opt>() ?? fallback` still compiles (Dart only emits `unnecessary_null_comparison` / `dead_null_aware_expression` *warnings*) and will throw at runtime if `Opt` is missing.
 >
-> Scan your codebase in 2 seconds before upgrading:
+> Audit every non-global `.find<T>()` call (including `?.find<T>()` and multi-line null checks) in 2 seconds on macOS/Linux before upgrading:
 > ```bash
-> grep -rnE "\.find<[^>]+>\([^)]*\)\s*(\?\.|\?\?|==\s*null|!=\s*null)" lib/ test/
+> grep -rnE "\??\.find<" lib/ test/ | grep -vE "Zen\.find<"
 > ```
 
-`scope.find<T>()` now matches `Zen.find<T>()`: it returns non-nullable `T` and throws `ZenDependencyNotFoundException` if missing. Use `scope.findOrNull<T>()` when a dependency is optional. (`scope.require<T>()` remains available as a non-deprecated alias.)
+`scope.find<T>()` now matches `Zen.find<T>()`: it returns non-nullable `T` and throws `ZenDependencyNotFoundException` if missing. Use `scope.findOrNull<T>()`, `context.findInScopeOrNull<T>()`, or `ZenProvider.findOrNull<T>(context)` when a dependency is optional. (`scope.require<T>()` remains available as a non-deprecated alias.)
 
 ```dart
 // Before (v2.x)
 final api = scope.find<ApiClient>()!;
 final optional = scope.find<AnalyticsService>();
+final maybeAuth = ZenProvider.maybeOf(context)?.find<AuthService>(); // ⚠️ compiles silently in v3, throws if AuthService is absent!
 
 // After (v3.0.0)
 final api = scope.find<ApiClient>();
 final optional = scope.findOrNull<AnalyticsService>();
+final maybeAuth = context.findInScopeOrNull<AuthService>(); // or ZenProvider.findOrNull<AuthService>(context)
+
+// Inside callbacks (onTap / onPressed) or initState, pass listen: false:
+onPressed: () {
+  context.findInScopeOrNull<AnalyticsService>(listen: false)?.track('tapped');
+  ZenProvider.findOrNull<AuthService>(context, listen: false)?.refresh();
+}
 ```
 
 `ZenTestContainer.find<T>()` likewise returns non-nullable `T` (paired with `findOrNull<T>()`).

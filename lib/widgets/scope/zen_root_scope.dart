@@ -145,20 +145,30 @@ class ZenRootScope extends StatefulWidget {
 
   /// Finds the nearest [ZenContainer] above [context], throwing
   /// [ZenScopeNotFoundException] if no [ZenRootScope] ancestor exists.
-  static ZenContainer of(BuildContext context) {
-    final provider =
-        context.dependOnInheritedWidgetOfExactType<ZenContainerProvider>();
-    if (provider == null) {
+  ///
+  /// When [listen] is `true` (default), registers an [InheritedWidget]
+  /// dependency so the widget rebuilds if the ancestor container changes.
+  /// Pass `listen: false` in event callbacks (`onTap`, `onPressed`) or
+  /// lifecycle methods (`initState`) to look up the container without
+  /// subscribing.
+  static ZenContainer of(BuildContext context, {bool listen = true}) {
+    final container = maybeOf(context, listen: listen);
+    if (container == null) {
       throw ZenScopeNotFoundException(widgetType: 'ZenRootScope');
     }
-    return provider.container;
+    return container;
   }
 
   /// Finds the nearest [ZenContainer] above [context], or returns `null`.
-  static ZenContainer? maybeOf(BuildContext context) {
-    return context
-        .dependOnInheritedWidgetOfExactType<ZenContainerProvider>()
-        ?.container;
+  ///
+  /// When [listen] is `true` (default), registers an [InheritedWidget]
+  /// dependency. Pass `listen: false` in event callbacks (`onTap`, `onPressed`)
+  /// or lifecycle methods (`initState`).
+  static ZenContainer? maybeOf(BuildContext context, {bool listen = true}) {
+    final provider = listen
+        ? context.dependOnInheritedWidgetOfExactType<ZenContainerProvider>()
+        : context.getInheritedWidgetOfExactType<ZenContainerProvider>();
+    return provider?.container;
   }
 
   @override

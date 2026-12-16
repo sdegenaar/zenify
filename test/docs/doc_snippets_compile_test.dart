@@ -151,6 +151,9 @@ void main() {
       final observer = _DocObserver(observedEvents);
       final profile = const _DocUser('Ada', 30).obs();
       final alerts = <String>[];
+      String? callbackLookup;
+      Uri? callbackMissing;
+      ZenContainer? callbackContainer;
 
       await tester.pumpWidget(
         TestApp(
@@ -165,6 +168,11 @@ void main() {
             child: Builder(
               builder: (context) {
                 final auth = context.zenScopeRequired.find<_DocAuthService>();
+                final optionalAuth =
+                    context.findInScopeOrNull<_DocAuthService>();
+                final absent = ZenProvider.findOrNull<Uri>(context);
+                expect(optionalAuth, same(auth));
+                expect(absent, isNull);
                 return ZenListener<_DocUser>(
                   listen: profile,
                   listenWhen: (prev, curr) => prev.name != curr.name,
@@ -176,6 +184,21 @@ void main() {
                         rx: profile,
                         selector: (u) => u.name,
                         builder: (_, name) => Text('selected:$name'),
+                      ),
+                      TestButton(
+                        onPressed: () {
+                          callbackLookup = context
+                              .findInScope<_DocAuthService>(listen: false)
+                              .currentUser
+                              .value;
+                          callbackMissing = ZenProvider.findOrNull<Uri>(
+                            context,
+                            listen: false,
+                          );
+                          callbackContainer =
+                              ZenRootScope.of(context, listen: false);
+                        },
+                        child: const Text('Lookup'),
                       ),
                     ],
                   ),
@@ -190,6 +213,12 @@ void main() {
       expect(find.text('auth:OverrideAda'), findsOneWidget);
       expect(find.text('selected:Ada'), findsOneWidget);
       expect(observedEvents, isNotEmpty);
+
+      await tester.tap(find.text('Lookup'));
+      await tester.pump();
+      expect(callbackLookup, 'OverrideAda');
+      expect(callbackMissing, isNull);
+      expect(callbackContainer, isNotNull);
 
       profile.value = const _DocUser('Grace', 31);
       await tester.pump();

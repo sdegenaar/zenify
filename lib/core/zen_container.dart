@@ -822,7 +822,10 @@ extension ZenContainerInternal on ZenContainer {
   /// zero lazy-factory instantiation). In debug mode, detects split-brain
   /// lookups between [ZenContainer.global] (`Zen.find` / `.to`) and active
   /// `ZenRootScope` containers in both directions.
-  String? buildNotFoundSuggestion<T>({String? tag}) {
+  String? buildNotFoundSuggestion<T>({
+    required ZenScope scope,
+    String? tag,
+  }) {
     final typeName = T.toString();
     final tagArg = tag != null ? "tag: '$tag'" : '';
     final tagSuffix = tag != null ? ", tag: '$tag'" : '';
@@ -855,10 +858,24 @@ extension ZenContainerInternal on ZenContainer {
       }
     }
 
+    final isRootScope = identical(scope, _rootScope);
+    final optionalHint = 'or if $typeName is optional, use '
+        'findOrNull<$typeName>($tagArg) or '
+        'context.findInScopeOrNull<$typeName>($tagArg).';
+
+    if (!isRootScope) {
+      final scopeLabel = scope.name != null ? "'${scope.name}'" : 'this scope';
+      final parentTarget =
+          isGlobal ? 'a parent scope' : 'a parent scope / ZenRootScope';
+      return 'Register $typeName in $scopeLabel (or $parentTarget) via '
+          'scope.put($typeName()$tagSuffix); — $optionalHint';
+    }
+
     if (!isGlobal) {
       return 'scope.put($typeName()$tagSuffix); '
-          '(or register in ZenRootScope modules: / onInit:)';
+          '(or register in ZenRootScope modules: / onInit:) — $optionalHint';
     }
+
     return null;
   }
 }

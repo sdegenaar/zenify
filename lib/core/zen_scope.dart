@@ -277,7 +277,10 @@ class ZenScope {
         scopeName: name ?? 'UnnamedScope',
         tag: tag,
         containerName: isGlobal ? null : container.name,
-        customSuggestion: container.buildNotFoundSuggestion<T>(tag: tag),
+        customSuggestion: container.buildNotFoundSuggestion<T>(
+          scope: this,
+          tag: tag,
+        ),
       );
     }
     return result;

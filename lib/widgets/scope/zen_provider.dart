@@ -122,25 +122,54 @@ class ZenProvider extends StatefulWidget {
     );
   }
 
-  /// Finds the nearest [ZenScope] above the given context.
+  /// Finds the nearest [ZenScope] above [context], throwing
+  /// [ZenScopeNotFoundException] if none is found.
   ///
-  /// Returns the scope or throws an exception if none is found.
-  static ZenScope of(BuildContext context) {
-    final ZenScopeProvider? provider =
-        context.dependOnInheritedWidgetOfExactType<ZenScopeProvider>();
-    if (provider == null) {
+  /// When [listen] is `true` (default), registers an [InheritedWidget]
+  /// dependency so the widget rebuilds if the ancestor scope instance changes.
+  /// Pass `listen: false` in event callbacks (`onTap`, `onPressed`) or
+  /// lifecycle methods (`initState`) to look up the scope without subscribing.
+  static ZenScope of(BuildContext context, {bool listen = true}) {
+    final scope = maybeOf(context, listen: listen);
+    if (scope == null) {
       throw ZenScopeNotFoundException(widgetType: 'ZenProvider');
     }
-    return provider.scope;
+    return scope;
   }
 
-  /// Finds the nearest [ZenScope] above the given context.
+  /// Finds the nearest [ZenScope] above [context], returning `null` if none is
+  /// found.
   ///
-  /// Returns the scope or null if none is found.
-  static ZenScope? maybeOf(BuildContext context) {
-    return context
-        .dependOnInheritedWidgetOfExactType<ZenScopeProvider>()
-        ?.scope;
+  /// When [listen] is `true` (default), registers an [InheritedWidget]
+  /// dependency. Pass `listen: false` in event callbacks (`onTap`, `onPressed`)
+  /// or lifecycle methods (`initState`).
+  ///
+  /// **Caution:** Do not chain `ZenProvider.maybeOf(context)?.find<T>()` for
+  /// optional dependencies — [ZenScope.find] throws
+  /// [ZenDependencyNotFoundException] when the scope exists without [T]. Use
+  /// [ZenProvider.findOrNull] or `context.findInScopeOrNull<T>()` instead.
+  static ZenScope? maybeOf(BuildContext context, {bool listen = true}) {
+    final ZenScopeProvider? provider = listen
+        ? context.dependOnInheritedWidgetOfExactType<ZenScopeProvider>()
+        : context.getInheritedWidgetOfExactType<ZenScopeProvider>();
+    return provider?.scope;
+  }
+
+  /// Safely finds an optional dependency [T] in the nearest ancestor [ZenScope],
+  /// returning `null` if either no scope exists or [T] is not registered.
+  ///
+  /// Prefer this (or `context.findInScopeOrNull<T>()`) over
+  /// `ZenProvider.maybeOf(context)?.find<T>()`, which throws if the scope
+  /// exists without [T].
+  ///
+  /// Pass `listen: false` in event callbacks (`onTap`, `onPressed`) or
+  /// lifecycle methods (`initState`).
+  static T? findOrNull<T>(
+    BuildContext context, {
+    String? tag,
+    bool listen = true,
+  }) {
+    return maybeOf(context, listen: listen)?.findOrNull<T>(tag: tag);
   }
 
   @override
@@ -332,29 +361,33 @@ class ZenScopeProvider extends InheritedWidget {
 
 /// Extension methods for BuildContext to find a [ZenScope].
 extension ZenScopeExtension on BuildContext {
-  /// Gets the current ZenScope from the widget tree, or returns null if none is found.
-  ZenScope? get zenScope {
-    final provider = dependOnInheritedWidgetOfExactType<ZenScopeProvider>();
-    return provider?.scope;
+  /// Gets the current [ZenScope] from the widget tree, or returns `null` if
+  /// none is found.
+  ///
+  /// For optional dependencies, prefer [findInScopeOrNull] over
+  /// `context.zenScope?.find<T>()`.
+  ZenScope? get zenScope => ZenProvider.maybeOf(this);
+
+  /// Gets the current [ZenScope] from the widget tree (throws
+  /// [ZenScopeNotFoundException] if not found).
+  ZenScope get zenScopeRequired => ZenProvider.of(this);
+
+  /// Finds a required dependency [T] in the current [ZenScope] hierarchy,
+  /// throwing if no scope exists or [T] is not registered.
+  ///
+  /// Pass `listen: false` in event callbacks (`onTap`, `onPressed`) or
+  /// lifecycle methods (`initState`).
+  T findInScope<T>({String? tag, bool listen = true}) {
+    return ZenProvider.of(this, listen: listen).find<T>(tag: tag);
   }
 
-  /// Gets the current ZenScope from the widget tree (throws if not found)
-  ZenScope get zenScopeRequired {
-    final scope = zenScope;
-    if (scope == null) {
-      throw ZenScopeNotFoundException(widgetType: 'ZenProvider');
-    }
-    return scope;
-  }
-
-  /// Finds a dependency in the current scope
-  T findInScope<T>({String? tag}) {
-    return zenScopeRequired.find<T>(tag: tag);
-  }
-
-  /// Finds a dependency in the current scope, returning null if not found
-  T? findInScopeOrNull<T>({String? tag}) {
-    return zenScope?.findOrNull<T>(tag: tag);
+  /// Finds an optional dependency [T] in the current [ZenScope] hierarchy,
+  /// returning `null` if no scope exists or [T] is not registered.
+  ///
+  /// Pass `listen: false` in event callbacks (`onTap`, `onPressed`) or
+  /// lifecycle methods (`initState`).
+  T? findInScopeOrNull<T>({String? tag, bool listen = true}) {
+    return ZenProvider.findOrNull<T>(this, tag: tag, listen: listen);
   }
 }
 
