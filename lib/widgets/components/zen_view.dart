@@ -8,14 +8,15 @@ import '../scope/zen_provider.dart';
 /// ## The Three-Step Pattern
 ///
 /// ```
-/// 1. Register  →  ZenProvider.create<T>(create: ...)   // route-level
+/// 1. Register  →  ZenRootScope(modules: [AppModule()])  // app-level root
+///                  ZenProvider.create<T>(create: ...)   // route-level
+///                  ZenProvider.scoped<T>(create: ...)   // route-level with DI
 ///                  ZenProvider(moduleBuilder: ...)      // feature module
-///                  Zen.put<T>(...)                      // app-level singleton
 ///
 /// 2. Consume   →  class MyPage extends ZenView<MyController>
 ///                   → controller injected into build() automatically
 ///
-/// 3. React     →  ZenObserver / ZenUpdater / ZenQuery.when()
+/// 3. React     →  ZenObserver / ZenListener / ZenSelector / ZenUpdater
 /// ```
 ///
 /// ## Controller Resolution
@@ -60,9 +61,9 @@ import '../scope/zen_provider.dart';
 ///
 /// | Situation | Pattern |
 /// |---|---|
-/// | App-level services (auth, analytics) | `Zen.registerModules([AppModule()])` at startup |
-/// | Route/feature-level controllers | `ZenProvider.create<T>(create: ...)` in router |
-/// | Feature with dependencies | `ZenProvider(moduleBuilder: () => FeatureModule())` |
+/// | App-level services (auth, analytics) | `ZenRootScope(modules: [AppModule()])` at app root |
+/// | Route/feature-level controllers | `ZenProvider.create<T>` or `ZenProvider.scoped<T>` in router |
+/// | Feature with multiple dependencies | `ZenRoute` / `ZenProvider(moduleBuilder: () => FeatureModule())` |
 /// | App-level singleton (prototyping) | `Zen.put<T>(...)` at startup |
 abstract class ZenView<T extends ZenController> extends Widget {
   const ZenView({super.key});
@@ -144,17 +145,36 @@ class _ZenViewElement<T extends ZenController> extends ComponentElement {
 /// context.cart.checkout();
 /// ```
 extension ZenViewContextExtensions on BuildContext {
-  T controller<T extends ZenController>({String? tag}) {
-    // Scope-based lookup — pure widget-tree resolution, fully isolated.
-    final scope = mounted ? zenScope : null;
-    if (scope != null) {
-      final found = scope.findOrNull<T>(tag: tag);
-      if (found != null) return found;
-    }
+  /// Resolves a required [ZenController] from the nearest [ZenProvider] /
+  /// [ZenRoute] / [ZenRootScope] ancestor, throwing
+  /// [ZenControllerNotFoundException] if missing.
+  ///
+  /// When [listen] is `true` (default), registers an [InheritedWidget]
+  /// dependency so the widget rebuilds if the ancestor scope instance changes.
+  /// Pass `listen: false` in event callbacks (`onTap`, `onPressed`) or
+  /// lifecycle methods (`initState`) to look up the controller without
+  /// subscribing.
+  T controller<T extends ZenController>({String? tag, bool listen = true}) {
+    final found = controllerOrNull<T>(tag: tag, listen: listen);
+    if (found != null) return found;
 
     throw ZenControllerNotFoundException(
       typeName: T.toString(),
       customMessage: 'No $T found in the widget tree.',
     );
+  }
+
+  /// Resolves an optional [ZenController] from the nearest [ZenProvider] /
+  /// [ZenRoute] / [ZenRootScope] ancestor, returning `null` if no scope exists
+  /// or [T] is not registered.
+  ///
+  /// Pass `listen: false` in event callbacks (`onTap`, `onPressed`) or
+  /// lifecycle methods (`initState`).
+  T? controllerOrNull<T extends ZenController>({
+    String? tag,
+    bool listen = true,
+  }) {
+    final scope = mounted ? ZenProvider.maybeOf(this, listen: listen) : null;
+    return scope?.findOrNull<T>(tag: tag);
   }
 }

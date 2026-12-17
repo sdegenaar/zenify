@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: Test & Analyze
+    name: Test, Analyze & Package Verification
     runs-on: ubuntu-latest
 
     steps:
@@ -21,17 +21,38 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Analyze
-        run: dart analyze --fatal-infos lib test
+      - name: Analyze (lib, test, tool)
+        run: dart analyze --fatal-infos lib test tool
 
       - name: Format check
-        run: dart format --output=none --set-exit-if-changed lib test
+        run: dart format --output=none --set-exit-if-changed lib test tool
+
+      - name: Guardrails (no dart:io in lib/, no material.dart in lib/ or test/)
+        run: |
+          if grep -rnE "^(import|export)[[:space:]]+['\"]dart:io['\"]" lib/; then
+            echo "::error::Found dart:io import/export in lib/ — breaks Flutter Web/WASM compatibility."
+            exit 1
+          fi
+          if grep -rnE "^(import|export)[[:space:]]+['\"]package:flutter/material\.dart['\"]" lib/ test/; then
+            echo "::error::Found package:flutter/material.dart import/export in lib/ or test/."
+            exit 1
+          fi
 
       - name: Test
         run: flutter test --coverage
 
       - name: Coverage gate (100%)
         run: dart run tool/check_coverage.dart
+
+      - name: Publish dry-run check
+        run: dart pub publish --dry-run
+
+      - name: Analyze & test example app
+        working-directory: example
+        run: |
+          flutter pub get
+          flutter analyze --fatal-infos
+          flutter test
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4

@@ -1,3 +1,14 @@
+## [Unreleased]
+
+### Added
+- **`context.controller<T>({String? tag, bool listen = true})` & `context.controllerOrNull<T>({String? tag, bool listen = true})`:** Completes `{bool listen = true}` and nullable lookup parity across `ZenViewContextExtensions` so event callbacks (`onTap`, `onPressed`) and `State.initState()` can resolve controllers safely without subscribing to `InheritedWidget` updates.
+- **Cross-platform `v2 → v3` Audit Mode (`--audit-v3`):** Added `dart tool/migrate_from_getx.dart <project_path> --audit-v3` to catch zero-warning `?.find<T>()` blind spots, non-global `.find<T>()` sites, and removed `v2.6.0`-deprecated APIs on macOS, Linux, and Windows.
+
+### Changed
+- **CI & Tooling Hardening:** Updated `.github/workflows/ci.yml` to analyze and format `tool/`, enforce zero `dart:io` (Web/WASM safety) and zero `package:flutter/material.dart` guardrails, run `dart pub publish --dry-run`, and analyze/test the `example/` app on every push and PR. Modernized `tool/migrate_from_getx.dart` guidance for `v3.x` (`ZenRootScope`, `ZenProvider.scoped`, `zenify: ^3.0.0`).
+
+---
+
 ## [3.0.0]
 
 ### Highlights & Breaking Changes

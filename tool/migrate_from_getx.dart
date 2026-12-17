@@ -7,20 +7,40 @@ import 'dart:io';
 
 void main(List<String> args) {
   if (args.isEmpty) {
-    print('Usage: dart tool/migrate_from_getx.dart <project_path> [--dry-run]');
+    print(
+      'Usage: dart tool/migrate_from_getx.dart <project_path> [--dry-run | --audit-v3]',
+    );
     print('');
     print('Options:');
-    print('  --dry-run    Preview changes without modifying files');
+    print(
+        '  --dry-run    Preview GetX → Zenify v3 changes without modifying files');
+    print(
+      '  --audit-v3   Read-only Zenify v2 → v3 audit (catches zero-warning ?.find<T>(),',
+    );
+    print(
+      '               non-global .find<T>() sites, and removed v2.6-deprecated APIs)',
+    );
     print('');
-    print('Example:');
+    print('Examples:');
     print('  dart tool/migrate_from_getx.dart /path/to/my_app --dry-run');
+    print('  dart tool/migrate_from_getx.dart /path/to/my_app --audit-v3');
     exit(1);
   }
 
   final projectPath = args[0];
+  final auditV3 = args.contains('--audit-v3');
   final dryRun = args.contains('--dry-run');
 
-  print('GetX → Zenify Migration Tool');
+  if (auditV3) {
+    print('Zenify v2 → v3 Upgrade Audit');
+    print('═' * 50);
+    print('Project: $projectPath');
+    print('');
+    final auditor = ZenV3Auditor(projectPath);
+    exit(auditor.audit());
+  }
+
+  print('GetX → Zenify v3 Migration Tool');
   print('═' * 50);
   print('Project: $projectPath');
   print(
@@ -185,11 +205,11 @@ class GetXMigrator {
       _Manual(RegExp(r'\bGet\.offAll\('), 'Get.offAll(',
           'Navigation: use Navigator.pushAndRemoveUntil()'),
       _Manual(RegExp(r'\bGetMaterialApp\b'), 'GetMaterialApp',
-          'Replace with MaterialApp — no wrapper needed'),
+          'Replace with MaterialApp wrapped in ZenRootScope(modules: [...], child: MyApp())'),
       _Manual(RegExp(r'\bextends Bindings\b'), 'extends Bindings',
-          'Convert to ZenModule with register(ZenScope scope)'),
+          'Convert to ZenModule with register(ZenScope scope) and pass to ZenRootScope or ZenRoute'),
       _Manual(RegExp(r'\bGet\.putAsync\b'), 'Get.putAsync',
-          'Use Zen.put() with await in onInit() instead'),
+          'Use scope.put() with await in ZenModule.onInit(scope) or ZenRootScope(loading: ...)'),
       _Manual(RegExp(r'\bGet\.defaultDialog\b'), 'Get.defaultDialog',
           'Use showDialog() from Flutter'),
       _Manual(RegExp(r'\bGet\.snackbar\b'), 'Get.snackbar',
@@ -212,12 +232,12 @@ class GetXMigrator {
           'Worker: use ZenWorkers.debounce() inside onInit()'),
       _Manual(RegExp(r'\binterval\('), 'interval(',
           'Worker: use ZenWorkers.interval() inside onInit()'),
-      // V2: ZenView build() signature must be updated manually — script cannot
+      // V3: ZenView build() signature must be updated manually — script cannot
       // safely transform method signatures without an AST parser.
       _Manual(
         RegExp(r'\bextends ZenView\b'),
         'extends ZenView',
-        'V2 REQUIRED: update build() signature to build(BuildContext context, T controller) — run: dart analyze to find all instances',
+        'V3 REQUIRED: update build() signature to build(BuildContext context, T controller) — run: dart analyze to find all instances',
       ),
     ];
 
@@ -279,17 +299,172 @@ class GetXMigrator {
       print('Remove --dry-run to apply changes.');
     } else {
       print('Next steps:');
-      print('  1. Update pubspec.yaml: remove "get:", add "zenify: ^2.0.0"');
+      print('  1. Update pubspec.yaml: remove "get:", add "zenify: ^3.0.0"');
       print('  2. Run: flutter pub get');
       print(
-          '  3. Run: dart analyze   (find remaining issues, including ZenView.build() signature errors)');
+          '  3. Wrap your app root in ZenRootScope(modules: [...], child: const MyApp()) for isolated DI & testing');
       print(
-          '  4. Fix every ZenView subclass: build(BuildContext context) → build(BuildContext context, T controller)');
-      print('  5. Fix files marked [manual] above');
-      print('  6. Run: flutter test');
+          '  4. Move route controllers into ZenProvider.scoped<T>() / ZenProvider.create<T>() or ZenRoute');
+      print(
+          '  5. Run: dart analyze   (find remaining issues, including ZenView.build() signature errors)');
+      print(
+          '  6. Fix every ZenView subclass: build(BuildContext context) → build(BuildContext context, T controller)');
+      print('  7. Fix files marked [manual] above');
+      print('  8. Run: flutter test');
       print('');
       print('Migration complete. See doc/migration_guide.md for manual steps.');
     }
+  }
+}
+
+class ZenV3Auditor {
+  final String projectPath;
+
+  int filesScanned = 0;
+  final List<String> highRiskFindings = [];
+  final List<String> reviewFindings = [];
+
+  static final RegExp _nullAwareFind = RegExp(r'\?\.find<');
+  static final RegExp _nonGlobalFind = RegExp(r'(?<!\?)\.find<');
+  static final RegExp _zenGlobalFind = RegExp(r'\bZen\.find<');
+  static final RegExp _nullCheckSuffix =
+      RegExp(r'\.find<[^>]+>\([^)]*\)\s*(\?\.|\?\?|==\s*null|!=\s*null)');
+  static final List<_Manual> _removedV26Patterns = [
+    _Manual(
+      RegExp(
+        r'\bZenConfig\.strictMode\b|\bZenConfig\.configure\s*\([^)]*\bstrict\s*:',
+      ),
+      'ZenConfig.strictMode / ZenConfig.configure(strict: ...)',
+      'Removed in v3.0.0 (was a no-op setting) — delete this setting',
+    ),
+    _Manual(
+      RegExp(r'\bapplyEnvironment\s*\(\s*[' "'" r'"]'),
+      'ZenConfig.applyEnvironment(String)',
+      'Pass ZenEnvironment enum (e.g. ZenEnvironment.production)',
+    ),
+    _Manual(
+      RegExp(r'\bZenSubscription\b'),
+      'ZenSubscription',
+      'Removed in v3.0.0 — use ZenWorker or controller.addDisposer()',
+    ),
+    _Manual(
+      RegExp(
+        r'\b(RxResult|RxSuccess|RxFailure|RxErrorConfig|RxErrorHandling|RxAsyncErrorHandling|RxErrorUtils|RxCircuitBreaker|RxLogger)\b',
+      ),
+      'Deprecated RxResult / RxLogger API',
+      'Removed in v3.0.0 — use standard try/catch and ZenLogger',
+    ),
+    _Manual(
+      RegExp(
+        r'\.(tryAdd|tryRemove|tryInsert|trySetData|tryUpdate|tryRefresh|tryIncrement|tryDecrement)\s*\(',
+      ),
+      'Rx try* extension method',
+      'Removed in v3.0.0 — use the primary method (or updateKey / setData) with try/catch',
+    ),
+  ];
+
+  late final String _normalizedRoot =
+      projectPath.replaceAll(RegExp(r'[\\/]+$'), '');
+
+  ZenV3Auditor(this.projectPath);
+
+  /// Scans `lib/` and `test/` and returns `0` if no high-risk findings exist,
+  /// or `1` if any high-risk blind spots or removed v2.6 APIs are detected.
+  int audit() {
+    final sep = Platform.pathSeparator;
+    final dirs = [
+      Directory('$_normalizedRoot${sep}lib'),
+      Directory('$_normalizedRoot${sep}test'),
+    ].where((d) => d.existsSync()).toList();
+
+    if (dirs.isEmpty) {
+      print('Error: neither lib/ nor test/ found under $_normalizedRoot');
+      return 1;
+    }
+
+    for (final dir in dirs) {
+      final dartFiles = dir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart'))
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+
+      for (final file in dartFiles) {
+        _scanFile(file);
+      }
+    }
+
+    _printReport();
+    return highRiskFindings.isEmpty ? 0 : 1;
+  }
+
+  void _scanFile(File file) {
+    filesScanned++;
+    final rel = file.path
+        .replaceFirst(RegExp('^${RegExp.escape(_normalizedRoot)}[\\\\/]'), '')
+        .replaceAll('\\', '/');
+    final lines = file.readAsLinesSync();
+
+    for (var i = 0; i < lines.length; i++) {
+      final raw = lines[i];
+      final trimmed = raw.trimLeft();
+      if (trimmed.startsWith('//')) continue;
+
+      final lineNo = i + 1;
+
+      if (_nullAwareFind.hasMatch(raw)) {
+        highRiskFindings.add(
+          '$rel:$lineNo — ZERO-WARNING BLIND SPOT: `?.find<T>()` compiles silently in v3 '
+          'and throws if T is missing. Replace with `context.findInScopeOrNull<T>()` '
+          '(pass `listen: false` in callbacks/initState), `ZenProvider.findOrNull<T>(context)`, '
+          'or `scope?.findOrNull<T>()`.',
+        );
+      } else if (_nullCheckSuffix.hasMatch(raw) &&
+          !_zenGlobalFind.hasMatch(raw)) {
+        highRiskFindings.add(
+          '$rel:$lineNo — NULL-CHECK ON NON-NULLABLE `.find<T>()`: '
+          'switches to throwing at runtime in v3 if missing. Replace with `findOrNull<T>()`.',
+        );
+      } else if (_nonGlobalFind.hasMatch(raw) &&
+          !_zenGlobalFind.hasMatch(raw)) {
+        reviewFindings.add(
+          '$rel:$lineNo — Verify required vs optional: `${trimmed.length > 90 ? '${trimmed.substring(0, 90)}…' : trimmed}`',
+        );
+      }
+
+      for (final removed in _removedV26Patterns) {
+        if (removed.pattern.hasMatch(raw)) {
+          highRiskFindings.add(
+            '$rel:$lineNo — ${removed.label}: ${removed.message}',
+          );
+        }
+      }
+    }
+  }
+
+  void _printReport() {
+    print('Files scanned:      $filesScanned');
+    print('High-risk findings: ${highRiskFindings.length}');
+    print('Manual audit sites: ${reviewFindings.length}');
+
+    if (highRiskFindings.isNotEmpty) {
+      print('\n❌ High-Risk v3 Findings (fix before upgrading):');
+      for (final finding in highRiskFindings) {
+        print('  • $finding');
+      }
+    }
+
+    if (reviewFindings.isNotEmpty) {
+      print(
+        '\nℹ️  Non-global `.find<T>()` calls to confirm (use `findOrNull<T>()` if optional):',
+      );
+      for (final item in reviewFindings) {
+        print('  • $item');
+      }
+    }
+
+    print('\nSee doc/migration_v3_0_0.md for full upgrade guidance.');
   }
 }
 

@@ -197,6 +197,19 @@ void main() {
                           );
                           callbackContainer =
                               ZenRootScope.of(context, listen: false);
+                          expect(
+                            context.controller<_DocCounterController>(
+                              listen: false,
+                            ),
+                            isNotNull,
+                          );
+                          expect(
+                            context.controllerOrNull<_DocCounterController>(
+                              tag: 'missing',
+                              listen: false,
+                            ),
+                            isNull,
+                          );
                         },
                         child: const Text('Lookup'),
                       ),

@@ -150,8 +150,17 @@ ZenConsumer<CheckoutController>(
   builder: (context, controller) => Text('\$${controller.total.value}'),
 );
 
-// context.controller<T>() — imperative, throws ZenControllerNotFoundException if missing
+// context.controller<T>() / controllerOrNull<T>() — imperative tree-bound lookup
+// Pass listen: false inside callbacks (onPressed/onTap) or State.initState()!
 final ctrl = context.controller<CheckoutController>();
+final maybeCtrl = context.controllerOrNull<CheckoutController>(listen: false);
+
+// Optional services/dependencies in widget tree — NEVER chain maybeOf(context)?.find<T>()
+final analytics = context.findInScopeOrNull<AnalyticsService>(listen: false);
+final auth = ZenProvider.findOrNull<AuthService>(context, listen: false);
+
+// Non-listening container access inside callbacks / initState():
+final container = ZenRootScope.of(context, listen: false);
 
 // App-level services inside ZenRootScope — prefer of(context) over .to
 // (.to calls Zen.find<T>() which reads ZenContainer.global, NOT ZenRootScope!)
@@ -468,6 +477,8 @@ ShellRoute(
 | `build(BuildContext context)` + magic `controller` getter | `build(BuildContext context, MyController controller)` |
 | `void onDispose()` on `ZenController` | `void onClose()` on `ZenController` |
 | `scope.find<T>()!` or `Zen.find<T>()!` | `scope.find<T>()` / `Zen.find<T>()` (both non-nullable; use `findOrNull<T>()` if optional) |
+| `ZenProvider.maybeOf(context)?.find<T>()` / `context.zenScope?.find<T>()` | `context.findInScopeOrNull<T>()` or `ZenProvider.findOrNull<T>(context)` (`?.find<T>()` emits zero warnings and throws if `T` is absent!) |
+| Calling `of(context)` / `findInScope` / `controller` in `initState()` or `onPressed` with `listen: true` | Pass `listen: false` (`context.findInScope<T>(listen: false)`, `context.controller<T>(listen: false)`, `ZenRootScope.of(context, listen: false)`) |
 | `ZenConfig.applyEnvironment('prod')` | `ZenConfig.applyEnvironment(ZenEnvironment.production)` |
 | `Zen.reset()` boilerplate in every widget test | `ZenRootScope(modules: [...], overrides: [ZenOverride.value<T>(fake)], child: ...)` |
 | `tryAdd` / `RxResult` / `ZenSubscription` / `ZenConfig.strictMode` | Removed in `v3.0.0` — use direct methods with `try`/`catch` and `ZenWorker` |
@@ -502,7 +513,7 @@ ShellRoute(
 
 ## 12. Key Verified V3.0 Behaviours
 
-1. `scope.find<T>()` returns **non-nullable `T`** (throws `ZenDependencyNotFoundException` if missing) and walks the parent chain upward. Use `scope.findOrNull<T>()` for optional lookup. `scope.require<T>()` aliases `scope.find<T>()`. `scope.exists<T>()` is side-effect-free and never instantiates lazy factories.
+1. `scope.find<T>()` returns **non-nullable `T`** (throws `ZenDependencyNotFoundException` if missing) and walks the parent chain upward. Use `scope.findOrNull<T>()`, `context.findInScopeOrNull<T>()`, `ZenProvider.findOrNull<T>(context)`, or `context.controllerOrNull<T>()` for optional lookup — **never** chain `ZenProvider.maybeOf(context)?.find<T>()` (zero analyzer warnings, throws at runtime if `T` is absent). Pass `listen: false` in callbacks and `initState()` across `ZenProvider.of/maybeOf/findOrNull`, `context.findInScope/findInScopeOrNull`, `context.controller/controllerOrNull`, and `ZenRootScope.of/maybeOf`. `scope.require<T>()` aliases `scope.find<T>()`. `scope.exists<T>()` is side-effect-free and never instantiates lazy factories.
 2. `ZenRootScope` owns (or `ZenRootScope.value(container: ...)` borrows) an isolated `ZenContainer` and exposes both `context.zenContainer` and `container.rootScope` (`context.zenScope`). `Zen.*` is a thin static facade over `ZenContainer.global`. Configuration params (`modules`, `overrides`, `observers`, `storage`) are read once on mount; pass `loading:` if frame-1 widgets depend on async `module.onInit()`.
 3. `ZenRoute` connects to nearest ancestor scope → `ZenRootScope.maybeOf(context)?.rootScope` → `Zen.rootScope` fallback — root services are accessible via `scope.find<T>()` inside `register()`.
 4. `ZenOverride.value<T>()` / `ZenOverride.lazy<T>()` intercept `put`/`putLazy` across root and nested scopes (including skipping `ZenProvider.create` factories) without disposing shared root overrides when child scopes pop. Check `container.unusedOverrides` in strict tests; debug mode warns if a concrete subtype is registered instead of an overridden supertype.
