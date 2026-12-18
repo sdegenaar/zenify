@@ -7,9 +7,6 @@
 ### Changed
 - **CI & Tooling Hardening:** Updated `.github/workflows/ci.yml` to analyze and format `tool/`, enforce zero `dart:io` (Web/WASM safety) and zero `package:flutter/material.dart` guardrails, run `dart pub publish --dry-run`, and analyze/test the `example/` app on every push and PR. Modernized `tool/migrate_from_getx.dart` guidance for `v3.x` (`ZenRootScope`, `ZenProvider.scoped`, `zenify: ^3.0.0`).
 
-### Documentation
-- **Approachable README:** Rewrote the README top half around a copy-paste-runnable, zero-setup counter (`ZenProvider.create` + `ZenView` + `ZenObserver` — no `Zen.init()`, modules, or root scope), a 3-step Quick Start, and an "As your app grows" ladder into `ZenRootScope`, `ZenRoute`, `ZenOverride`, and `ZenListener`. The hero and Quick Start snippets are verified by `test/docs/doc_snippets_compile_test.dart`.
-
 ---
 
 ## [3.0.0]
