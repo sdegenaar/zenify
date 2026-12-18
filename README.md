@@ -102,7 +102,7 @@ This is what TanStack Query brought to the web. Zenify brings it to Flutter — 
 
 ```yaml
 dependencies:
-  zenify: ^3.0.0
+  zenify: ^3.0.1
 ```
 
 ### 2. Add reactive state to a screen
@@ -132,7 +132,7 @@ return controller.userQuery.when(
   data: (user) => Text('Hello ${user.name}'),
   loading: () => const CircularProgressIndicator(),
   error: (e, retry) => ElevatedButton(onPressed: retry, child: const Text('Retry')),
-)
+);
 ```
 
 ### As your app grows
