@@ -701,8 +701,10 @@ class ZenQuery<T> extends ZenController {
   void setData(T newData) {
     // Use structural sharing
     data.value = ZenUtils.shareStructure(data.value, newData);
+    error.value = null;
     isPlaceholderData.value = false; // Manual set implies real data
-    if (status.value == ZenQueryStatus.idle) {
+    if (status.value == ZenQueryStatus.idle ||
+        status.value == ZenQueryStatus.error) {
       status.value = ZenQueryStatus.success;
     }
     _lastFetchTime = DateTime.now();

@@ -547,5 +547,158 @@ void main() {
       c1.dispose();
       c2.dispose();
     });
+
+    test(
+        'DevTools v3 getContainers, getOverrides, containerId filtering & additive container metadata',
+        () async {
+      final c1 = ZenContainer(
+        name: 'AlphaApp',
+        overrides: [
+          ZenOverride.value<String>('val-override', tag: 'k1'),
+          ZenOverride.lazy<int>(() => 7, tag: 'k2'),
+          ZenOverride.scoped<double>((_) => 3.14, tag: 'k3'),
+        ],
+      );
+      final c2 = ZenContainer(
+        name: 'BetaApp',
+        overrides: [
+          ZenOverride.value<bool>(true, tag: 'flag'),
+        ],
+      );
+      c1.queryCache.configureForTesting(useRealTimers: false);
+      c2.queryCache.configureForTesting(useRealTimers: false);
+
+      // Consume only k1 on c1; leave k2 and k3 unused
+      expect(c1.find<String>(tag: 'k1'), 'val-override');
+      c2.put<_TestService>(_TestService());
+
+      final q1 = ZenQuery<String>(
+        queryKey: 'alpha:q',
+        container: c1,
+        fetcher: (_) async => 'a',
+        config: const ZenQueryConfig(refetchOnMount: RefetchBehavior.never),
+      );
+      final q2 = ZenQuery<String>(
+        queryKey: 'beta:q',
+        container: c2,
+        fetcher: (_) async => 'b',
+        config: const ZenQueryConfig(refetchOnMount: RefetchBehavior.never),
+      );
+      final sc = StreamController<int>.broadcast();
+      final sq1 = ZenStreamQuery<int>(
+        queryKey: 'alpha:stream',
+        container: c1,
+        streamFn: () => sc.stream,
+      );
+      c1.mutationQueue.add(
+        ZenMutationJob(
+          id: 'job-alpha',
+          mutationKey: 'm:alpha',
+          action: ZenMutationAction.create,
+          payload: {'x': 1},
+          createdAt: DateTime.now(),
+        ),
+      );
+
+      // 1. ext.zenify.getContainers (unfiltered + direct helpers)
+      final directContainers = ZenServiceExtensions.buildContainers();
+      expect(directContainers.any((c) => c['id'] == c1.id), isTrue);
+      expect(ZenServiceExtensions.buildMetrics()['totalQueries'], 2);
+      expect(ZenServiceExtensions.getQueryList().length, 3);
+      expect(ZenServiceExtensions.buildScopeHierarchy(), isNotEmpty);
+
+      final containersRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getContainers',
+        const {},
+      );
+      final containersList = (jsonDecode(containersRes.result!)
+          as Map)['containers'] as List<dynamic>;
+      final c1Summary = containersList.firstWhere(
+        (c) => (c as Map<String, dynamic>)['id'] == c1.id,
+      ) as Map<String, dynamic>;
+      expect(c1Summary['name'], 'AlphaApp');
+      expect(c1Summary['isGlobal'], isFalse);
+      expect(c1Summary['queryCount'], 1);
+      expect(c1Summary['streamQueryCount'], 1);
+      expect(c1Summary['queuedMutations'], 1);
+      expect(c1Summary['overrideCount'], 3);
+      expect(c1Summary['unusedOverrideCount'], 2);
+      expect(c1Summary['observerCount'], 0);
+
+      // 2. ext.zenify.getOverrides (unfiltered + direct helper + containerId filter)
+      final directOverrides = ZenServiceExtensions.buildOverrides();
+      expect(directOverrides.length, 4);
+
+      final ovRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getOverrides',
+        {'containerId': c1.id},
+      );
+      final ovList =
+          (jsonDecode(ovRes.result!) as Map)['overrides'] as List<dynamic>;
+      expect(ovList, hasLength(3));
+      final byKey = {
+        for (final item in ovList)
+          (item as Map<String, dynamic>)['overrideKey'] as String: item,
+      };
+      expect(byKey['String:k1']!['kind'], 'value');
+      expect(byKey['String:k1']!['consumed'], isTrue);
+      expect(byKey['String:k1']!['containerName'], 'AlphaApp');
+      expect(byKey['int:k2']!['kind'], 'lazy');
+      expect(byKey['int:k2']!['consumed'], isFalse);
+      expect(byKey['double:k3']!['kind'], 'scoped');
+      expect(byKey['double:k3']!['consumed'], isFalse);
+
+      // 3. containerId filter on getScopes, getQueries, getMutationQueue & additive metadata
+      final scopesRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getScopes',
+        {'containerId': c2.id},
+      );
+      final scopesList =
+          (jsonDecode(scopesRes.result!) as Map)['scopes'] as List<dynamic>;
+      expect(scopesList, hasLength(1));
+      expect((scopesList.first as Map)['containerId'], c2.id);
+      expect((scopesList.first as Map)['containerName'], 'BetaApp');
+
+      final queriesRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getQueries',
+        {'containerId': c1.id},
+      );
+      final queriesList =
+          (jsonDecode(queriesRes.result!) as Map)['queries'] as List<dynamic>;
+      expect(queriesList, hasLength(2)); // q1 + sq1
+      expect(
+        queriesList.every((q) => (q as Map)['containerId'] == c1.id),
+        isTrue,
+      );
+      expect(
+        queriesList.every((q) => (q as Map)['containerName'] == 'AlphaApp'),
+        isTrue,
+      );
+
+      final queueRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getMutationQueue',
+        {'containerId': c1.id},
+      );
+      final queueList =
+          (jsonDecode(queueRes.result!) as Map)['queue'] as List<dynamic>;
+      expect(queueList, hasLength(1));
+      expect((queueList.first as Map)['containerId'], c1.id);
+      expect((queueList.first as Map)['containerName'], 'AlphaApp');
+
+      final metricsRes = await ZenServiceExtensions.handleExtension(
+        'ext.zenify.getMetrics',
+        {'containerId': c1.id},
+      );
+      final metrics = (jsonDecode(metricsRes.result!) as Map)['metrics']
+          as Map<String, dynamic>;
+      expect(metrics['totalQueries'], 1);
+
+      q1.dispose();
+      q2.dispose();
+      sq1.dispose();
+      await sc.close();
+      c1.dispose();
+      c2.dispose();
+    });
   });
 }

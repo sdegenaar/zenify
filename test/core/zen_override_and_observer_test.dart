@@ -319,6 +319,96 @@ void main() {
       // Reset clears consumption state while preserving overrides
       container.reset();
       expect(container.unusedOverrides.length, 3);
+      expect(container.overrides.length, 3);
+
+      container.dispose();
+    });
+
+    test(
+        'ZenOverride.scoped resolves sibling deps in root & child scopes, disposes child overrides, and validates flags',
+        () {
+      expect(
+        () => ZenOverride.lazy<String>(
+          () => 'invalid',
+          isPermanent: true,
+          alwaysNew: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => ZenOverride.scoped<String>(
+          (_) => 'invalid',
+          isPermanent: true,
+          alwaysNew: true,
+        ),
+        throwsArgumentError,
+      );
+
+      var rootFactoryCalls = 0;
+      var childFactoryCalls = 0;
+      final disposedChildren = <String>[];
+
+      final scopedRoot = ZenOverride.scoped<String>(
+        (scope) {
+          rootFactoryCalls++;
+          return 'root:${scope.find<int>(tag: 'seed')}';
+        },
+        tag: 'derived',
+      );
+      final scopedChild = ZenOverride.scoped<_DisposableChildCtrl>(
+        (scope) {
+          childFactoryCalls++;
+          final localRepo = scope.find<String>(tag: 'localRepo');
+          return _DisposableChildCtrl(
+            label: 'fake:$localRepo',
+            onDispose: () => disposedChildren.add('fake:$localRepo'),
+          );
+        },
+      );
+      final scopedLazyChild = ZenOverride.scoped<String>(
+        (scope) => 'lazy:${scope.find<String>(tag: 'localRepo')}',
+        tag: 'lazyTag',
+        alwaysNew: true,
+      );
+
+      final container = ZenContainer(
+        name: 'ScopedOverrideApp',
+        overrides: [scopedRoot, scopedChild, scopedLazyChild],
+      );
+      container.put<int>(42, tag: 'seed');
+
+      // Lazy until resolved
+      expect(rootFactoryCalls, 0);
+      expect(container.overrides, hasLength(3));
+
+      // Root resolution reads sibling root dependency
+      expect(container.find<String>(tag: 'derived'), 'root:42');
+      expect(rootFactoryCalls, 1);
+      // Root put interception reuses existing root binding
+      expect(
+        container.put<String>('real-ignored', tag: 'derived'),
+        'root:42',
+      );
+      expect(rootFactoryCalls, 1);
+      // Root putLazy interception is a no-op when already registered in root
+      container.putLazy<String>(() => 'real-lazy', tag: 'derived');
+
+      // Child scope put interception binds to child scope, sees child dep, and auto-disposes
+      final childScope = container.createScope(name: 'CheckoutScope');
+      childScope.put<String>('cart-repo-1', tag: 'localRepo');
+      final resolved = childScope.put<_DisposableChildCtrl>(
+        _DisposableChildCtrl(label: 'real', onDispose: () {}),
+      );
+      expect(resolved.label, 'fake:cart-repo-1');
+      expect(childFactoryCalls, 1);
+
+      // Child scope putLazy interception binds lazily to child scope (and alwaysNew works)
+      childScope.putLazy<String>(() => 'real-lazy', tag: 'lazyTag');
+      expect(childScope.find<String>(tag: 'lazyTag'), 'lazy:cart-repo-1');
+
+      // Disposing child scope disposes the child-bound scoped override!
+      childScope.dispose();
+      expect(disposedChildren, ['fake:cart-repo-1']);
 
       container.dispose();
     });
@@ -515,4 +605,17 @@ void main() {
       container.dispose();
     });
   });
+}
+
+class _DisposableChildCtrl extends ZenController {
+  final String label;
+  final void Function() onDispose;
+
+  _DisposableChildCtrl({required this.label, required this.onDispose});
+
+  @override
+  void onClose() {
+    onDispose();
+    super.onClose();
+  }
 }

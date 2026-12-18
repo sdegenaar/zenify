@@ -39,7 +39,10 @@ class ZenListener<T> extends StatefulWidget {
   final bool fireImmediately;
 
   /// The widget subtree rendered untouched (never rebuilt by [listen] changes).
-  final Widget child;
+  ///
+  /// Optional when passing this listener into [ZenMultiListener] or placing it
+  /// standalone in a widget list (renders [SizedBox.shrink] when omitted).
+  final Widget? child;
 
   const ZenListener({
     super.key,
@@ -47,8 +50,17 @@ class ZenListener<T> extends StatefulWidget {
     required this.listener,
     this.listenWhen,
     this.fireImmediately = false,
-    required this.child,
+    this.child,
   });
+
+  ZenListener<T> _withChild(Widget child) => ZenListener<T>(
+        key: key,
+        listen: listen,
+        listener: listener,
+        listenWhen: listenWhen,
+        fireImmediately: fireImmediately,
+        child: child,
+      );
 
   @override
   State<ZenListener<T>> createState() => _ZenListenerState<T>();
@@ -100,5 +112,57 @@ class _ZenListenerState<T> extends State<ZenListener<T>> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => widget.child ?? const SizedBox.shrink();
+}
+
+/// Composes multiple [ZenListener] widgets without deep nesting.
+///
+/// Each entry in [listeners] preserves its own generic type,
+/// [ZenListener.listenWhen] predicate, and [ZenListener.fireImmediately]
+/// behavior, while [child] is never rebuilt when any listened value changes.
+///
+/// Example:
+/// ```dart
+/// ZenMultiListener(
+///   listeners: [
+///     ZenListener<String?>(
+///       listen: controller.errorMessage,
+///       listenWhen: (prev, curr) => curr != null && curr != prev,
+///       listener: (context, message) => showToast(context, message!),
+///     ),
+///     ZenListener<bool>(
+///       listen: controller.didSave,
+///       listenWhen: (_, saved) => saved,
+///       listener: (context, _) => Navigator.of(context).pop(),
+///     ),
+///   ],
+///   child: const CheckoutBody(),
+/// )
+/// ```
+class ZenMultiListener extends StatelessWidget {
+  /// Listeners applied around [child] in declaration order (first is outermost).
+  final List<ZenListener<dynamic>> listeners;
+
+  /// The widget subtree rendered untouched by listener notifications.
+  final Widget child;
+
+  const ZenMultiListener({
+    super.key,
+    required this.listeners,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget current = child;
+    for (var i = listeners.length - 1; i >= 0; i--) {
+      assert(
+        listeners[i].child == null,
+        'ZenListener passed to ZenMultiListener must not specify its own '
+        'child; pass the shared child to ZenMultiListener instead.',
+      );
+      current = listeners[i]._withChild(current);
+    }
+    return current;
+  }
 }

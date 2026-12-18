@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:zenify/zenify.dart';
+import '../../core/zen_container.dart';
+import '../../core/zen_override.dart';
 
 /// Widget-scoped dependency injection provider
 ///
@@ -403,7 +405,11 @@ class _SingleItemModule<T extends Object> extends ZenModule {
 
   @override
   void register(ZenScope scope) {
-    if (!scope.container.hasOverride<T>()) {
+    final override = scope.container.findOverride<T>();
+    if (override != null) {
+      scope.container.markOverrideConsumed(override.overrideKey);
+      override.resolvePutLazy(scope);
+    } else {
       scope.put<T>(_create(scope));
     }
   }

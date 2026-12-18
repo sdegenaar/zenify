@@ -216,6 +216,9 @@ class ZenContainer {
     return entry is ZenOverride<T> ? entry : null;
   }
 
+  /// Unmodifiable list of all [ZenOverride]s registered on this container.
+  List<ZenOverride> get overrides => List.unmodifiable(_overrides.values);
+
   /// Overrides registered on this container that have neither intercepted a
   /// `put`/`putLazy` registration nor been resolved via `find`/`findOrNull` yet.
   ///
@@ -443,6 +446,41 @@ class ZenContainer {
   Future<void> refetchQueries([dynamic filterOrPredicate]) =>
       queryCache.refetchQueries(filterOrPredicate);
 
+  /// Fetch and cache data for [queryKey], returning cached data if still fresh
+  /// (unless [force] is `true`). Rethrows errors on failure.
+  Future<T> fetchQuery<T>({
+    required Object queryKey,
+    required Future<T> Function() fetcher,
+    Duration? staleTime,
+    Duration? cacheTime,
+    bool force = false,
+  }) =>
+      queryCache.fetchQuery<T>(
+        queryKey: queryKey,
+        fetcher: fetcher,
+        staleTime: staleTime,
+        cacheTime: cacheTime,
+        force: force,
+      );
+
+  /// Return non-expired cached data for [queryKey] immediately (optionally
+  /// revalidating in the background when [revalidateIfStale] is `true`), or
+  /// fetch and cache it via [fetchQuery].
+  Future<T> ensureQueryData<T>({
+    required Object queryKey,
+    required Future<T> Function() fetcher,
+    Duration? staleTime,
+    Duration? cacheTime,
+    bool revalidateIfStale = false,
+  }) =>
+      queryCache.ensureQueryData<T>(
+        queryKey: queryKey,
+        fetcher: fetcher,
+        staleTime: staleTime,
+        cacheTime: cacheTime,
+        revalidateIfStale: revalidateIfStale,
+      );
+
   /// Reactive: `true` if any query in this container is currently fetching.
   bool get isFetching => activeFetches.value > 0;
 
@@ -595,6 +633,10 @@ extension ZenContainerInternal on ZenContainer {
   void markOverrideConsumed(String overrideKey) {
     _consumedOverrides.add(overrideKey);
   }
+
+  /// Whether [overrideKey] has intercepted a registration or been resolved.
+  bool isOverrideConsumed(String overrideKey) =>
+      _consumedOverrides.contains(overrideKey);
 
   /// In debug mode, warn when [instance] is registered under a concrete subtype
   /// while a supertype override with matching [tag] exists on this container.

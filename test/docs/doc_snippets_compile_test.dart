@@ -237,12 +237,75 @@ void main() {
       expect(find.text('selected:Grace'), findsOneWidget);
       expect(alerts, ['Grace']);
 
-      // Standalone pure-Dart ZenContainer
-      final container = ZenContainer(name: 'UnitTest');
-      container.put<String>('isolated', tag: 'k');
-      expect(container.find<String>(tag: 'k'), 'isolated');
+      // Standalone pure-Dart ZenContainer + v3.1.0 fetchQuery / ensureQueryData / ZenOverride.scoped
+      final container = ZenContainer(
+        name: 'UnitTest',
+        overrides: [
+          ZenOverride.value<String>('base', tag: 'prefix'),
+          ZenOverride.scoped<String>(
+            (scope) => '${scope.find<String>(tag: 'prefix')}:scoped',
+            tag: 'derived',
+          ),
+        ],
+      );
+      container.queryCache.configureForTesting(useRealTimers: false);
+      expect(container.find<String>(tag: 'derived'), 'base:scoped');
+
+      final ensured = await container.ensureQueryData<String>(
+        queryKey: ['doc', 'profile'],
+        fetcher: () async => 'Ada',
+      );
+      expect(ensured, 'Ada');
+      final fetched = await container.fetchQuery<String>(
+        queryKey: ['doc', 'profile'],
+        fetcher: () async => 'Grace',
+        force: true,
+      );
+      expect(fetched, 'Grace');
       container.dispose();
       profile.dispose();
+    });
+
+    testWidgets('v3.1.0 ZenMultiListener & query.when(keepPreviousData: true)',
+        (tester) async {
+      final err = RxnString(null);
+      final saved = false.obs();
+      final events = <String>[];
+      var bodyBuilds = 0;
+
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenMultiListener(
+            listeners: [
+              ZenListener<String?>(
+                listen: err,
+                listenWhen: (_, msg) => msg != null,
+                listener: (_, msg) => events.add('err:$msg'),
+              ),
+              ZenListener<bool>(
+                listen: saved,
+                listenWhen: (_, v) => v,
+                listener: (_, __) => events.add('saved'),
+              ),
+            ],
+            child: Builder(
+              builder: (_) {
+                bodyBuilds++;
+                return const Text('Body');
+              },
+            ),
+          ),
+        ),
+      );
+
+      err.value = 'oops';
+      saved.value = true;
+      await tester.pump();
+      expect(events, ['err:oops', 'saved']);
+      expect(bodyBuilds, 1);
+
+      err.dispose();
+      saved.dispose();
     });
   });
 

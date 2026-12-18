@@ -72,6 +72,7 @@ await tester.pumpWidget(
     overrides: [
       ZenOverride.value<ApiClient>(FakeApiClient()),
       ZenOverride.lazy<PaymentGateway>(() => FakePaymentGateway()),
+      ZenOverride.scoped<AuthRepo>((s) => FakeAuthRepo(api: s.find<ApiClient>())),
     ],
     child: const MyApp(),
   ),
@@ -203,6 +204,23 @@ ZenListener<String?>(
   child: const CheckoutBody(),
 )
 
+// Multiple side effects without nesting — ZenMultiListener (child is optional on each ZenListener)
+ZenMultiListener(
+  listeners: [
+    ZenListener<String?>(
+      listen: controller.errorMessage,
+      listenWhen: (_, msg) => msg != null,
+      listener: (context, msg) => showToast(context, msg!),
+    ),
+    ZenListener<bool>(
+      listen: controller.didSave,
+      listenWhen: (_, saved) => saved,
+      listener: (context, _) => Navigator.of(context).pop(),
+    ),
+  ],
+  child: const CheckoutBody(),
+)
+
 // Leaf slice rebuilds from immutable state — rebuilds only when slice changes
 ZenSelector<UserState, String>(
   rx: controller.user,
@@ -310,11 +328,31 @@ late final userQuery = query<User>(
 // listPutMutation(), listSetMutation(), listRemoveMutation(), putMutation(),
 // setMutation(), removeMutation(), obsComputed()
 
-// Consume — .when() shorthand (cleanest)
+// Consume — .when() shorthand (cleanest; supports keepPreviousData)
 controller.userQuery.when(
+  keepPreviousData: true,
   data: (user) => Text(user.name),
   loading: () => const ZenLoadingIndicator(),
   error: (e, retry) => ErrorView(e, onRetry: retry),
+);
+
+// Slice-select a query's data without extra rebuilds using ZenSelector or obsComputed:
+ZenSelector<User?, String>(
+  rx: controller.userQuery.data,
+  selector: (u) => u?.name ?? '',
+  builder: (_, name) => Text(name),
+);
+
+// Imperative cache-or-fetch (GoRouter redirects, deep links, module onInit):
+final user = await container.ensureQueryData<User>(
+  queryKey: ['user', 'current'],
+  fetcher: () => api.fetchCurrentUser(),
+  revalidateIfStale: true, // optional background SWR refresh
+);
+final fresh = await container.fetchQuery<User>(
+  queryKey: ['user', 'current'],
+  fetcher: () => api.fetchCurrentUser(),
+  force: true, // rethrows on error (unlike prefetch)
 );
 
 // Or inline without a controller (supports tags & keepPreviousData)
@@ -455,7 +493,7 @@ ShellRoute(
 | `ZenView<T>` | Consume (extend) — page base class | Pages, screens |
 | `ZenConsumer<T>` | Consume (compose) — inline builder | Sub-widgets |
 | `ZenObserver` | React — rebuilds on `Rx<T>` changes | Reactive value display |
-| `ZenListener<T>` | React — side effects without rebuilding `child` | Toasts, dialogs, navigation |
+| `ZenListener<T>` / `ZenMultiListener` | React — single or flat multi-source side effects without rebuilding `child` | Toasts, dialogs, navigation |
 | `ZenSelector<T, R>` | React — memoized slice rebuilds | Leaf widgets on immutable `Rx<State>` |
 | `ZenUpdater<T>` | React — rebuilds on `update()` | Manual / batched rebuilds |
 | `ZenQueryBuilder<T>` | Async — observes `ZenQuery` | Controller-owned queries |

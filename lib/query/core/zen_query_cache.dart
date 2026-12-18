@@ -502,21 +502,31 @@ class ZenQueryCache {
 
   /// Update cache for a query
   void updateCache<T>(String queryKey, T data, DateTime timestamp) {
+    _storeCacheData<T>(queryKey, data, timestamp);
+  }
+
+  void _storeCacheData<T>(
+    String queryKey,
+    T data,
+    DateTime timestamp, {
+    Duration? cacheTime,
+  }) {
     final query = _queries[queryKey];
-    // Allow caching even without a query instance (e.g. prefetch)
+    // Allow caching even without a query instance (e.g. fetchQuery / prefetch)
     // Default to 5 minutes if no query/config available
-    final cacheTime = query?.config.cacheTime ?? const Duration(minutes: 5);
+    final effectiveCacheTime =
+        cacheTime ?? query?.config.cacheTime ?? const Duration(minutes: 5);
 
-    _setCacheEntry(queryKey, data, timestamp, cacheTime);
+    _setCacheEntry(queryKey, data, timestamp, effectiveCacheTime);
 
-    // Persist if enabled
-    if (query != null) {
-      // 1. Notify active query instance to update UI (Optimistic Updates / Prefetch)
+    // Persist and sync if an active query instance is registered
+    if (query != null && !query.isDisposed) {
+      // 1. Notify active query instance to update UI (Optimistic Updates / Fetch / Prefetch)
       // Use dynamic dispatch to handle generic type erasure safely
       try {
         (query as dynamic).setData(data);
-      } catch (e) {
         // coverage:ignore-start
+      } catch (e) {
         ZenLogger.logWarning(
           'Failed to propagate cache update to query $queryKey: $e',
         );
@@ -624,17 +634,24 @@ class ZenQueryCache {
     _cache[key] = entry;
   }
 
-  /// Prefetch data and store it in the cache if it's not already fresh.
-  Future<T?> prefetch<T>({
+  /// Fetches data for [queryKey], returning cached data immediately if still
+  /// fresh (unless [force] is `true`).
+  ///
+  /// Unlike [prefetch], this returns non-nullable [T] and **rethrows** any
+  /// error thrown by [fetcher]. Concurrent calls for the same key are
+  /// deduplicated, and the fetched result updates both the memory cache and
+  /// any active [ZenQuery] registered under [queryKey].
+  Future<T> fetchQuery<T>({
     required Object queryKey,
     required Future<T> Function() fetcher,
     Duration? staleTime,
     Duration? cacheTime,
+    bool force = false,
   }) async {
     final normalizedKey = QueryKey.normalize(queryKey);
 
-    if (_isDataFresh(normalizedKey, staleTime)) {
-      return getCachedData<T>(normalizedKey);
+    if (!force && _isDataFresh(normalizedKey, staleTime)) {
+      return getCachedData<T>(normalizedKey) as T;
     }
 
     _owner.activeFetches.value++;
@@ -645,19 +662,81 @@ class ZenQueryCache {
         return data;
       }
 
-      // Determine cache time
-      final query = _queries[normalizedKey];
-      final effectiveCacheTime = cacheTime ??
-          query?.config.cacheTime ??
-          const Duration(minutes: 5); // coverage:ignore-line
-
-      _setCacheEntry(normalizedKey, data, DateTime.now(), effectiveCacheTime);
+      _storeCacheData<T>(
+        normalizedKey,
+        data,
+        DateTime.now(),
+        cacheTime: cacheTime,
+      );
       return data;
-    } catch (e) {
-      ZenLogger.logWarning('Prefetch failed for $normalizedKey: $e');
-      return null;
     } finally {
       _owner.decrementActiveFetches();
+    }
+  }
+
+  /// Ensures non-expired cached data exists for [queryKey] and returns it.
+  ///
+  /// Ideal for `GoRouter.redirect` guards, deep links, and `ZenModule.onInit`
+  /// preloading:
+  /// - If non-expired cached data exists, returns it immediately without
+  ///   blocking on a network request.
+  /// - When [revalidateIfStale] is `true` and cached data is stale according to
+  ///   [staleTime], triggers a non-blocking background refresh via [prefetch].
+  /// - If no non-expired cached data exists, delegates to [fetchQuery]
+  ///   (deduplicated and rethrowing on error).
+  Future<T> ensureQueryData<T>({
+    required Object queryKey,
+    required Future<T> Function() fetcher,
+    Duration? staleTime,
+    Duration? cacheTime,
+    bool revalidateIfStale = false,
+  }) async {
+    final normalizedKey = QueryKey.normalize(queryKey);
+
+    if (hasCachedData(normalizedKey)) {
+      final cached = getCachedData<T>(normalizedKey) as T;
+      if (revalidateIfStale && !_isDataFresh(normalizedKey, staleTime)) {
+        unawaited(
+          prefetch<T>(
+            queryKey: queryKey,
+            fetcher: fetcher,
+            staleTime: staleTime,
+            cacheTime: cacheTime,
+          ),
+        );
+      }
+      return cached;
+    }
+
+    return fetchQuery<T>(
+      queryKey: queryKey,
+      fetcher: fetcher,
+      staleTime: staleTime,
+      cacheTime: cacheTime,
+    );
+  }
+
+  /// Prefetch data and store it in the cache if it's not already fresh.
+  ///
+  /// Swallows errors and returns `null` on failure. Use [fetchQuery] or
+  /// [ensureQueryData] when you want errors rethrown.
+  Future<T?> prefetch<T>({
+    required Object queryKey,
+    required Future<T> Function() fetcher,
+    Duration? staleTime,
+    Duration? cacheTime,
+  }) async {
+    try {
+      return await fetchQuery<T>(
+        queryKey: queryKey,
+        fetcher: fetcher,
+        staleTime: staleTime,
+        cacheTime: cacheTime,
+      );
+    } catch (e) {
+      final normalizedKey = QueryKey.normalize(queryKey);
+      ZenLogger.logWarning('Prefetch failed for $normalizedKey: $e');
+      return null;
     }
   }
 

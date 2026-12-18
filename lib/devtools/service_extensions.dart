@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
 import '../core/zen_container.dart';
+import '../core/zen_override.dart';
 import '../core/zen_scope.dart';
 import '../debug/zen_system_stats.dart';
 import '../query/core/zen_query_filter.dart';
@@ -20,6 +21,8 @@ class ZenServiceExtensions {
 
   /// All registered service extension method names.
   static const List<String> extensionNames = [
+    'ext.zenify.getContainers',
+    'ext.zenify.getOverrides',
     'ext.zenify.getScopes',
     'ext.zenify.getQueries',
     'ext.zenify.getQueryStats',
@@ -37,8 +40,13 @@ class ZenServiceExtensions {
     'ext.zenify.getMetrics',
   ];
 
-  static List<ZenContainer> _targetContainers() =>
-      ZenContainer.activeContainers;
+  static List<ZenContainer> _targetContainers({String? containerId}) {
+    final active = ZenContainer.activeContainers;
+    if (containerId == null || containerId.isEmpty) {
+      return active;
+    }
+    return active.where((c) => c.id == containerId).toList();
+  }
 
   /// Register all Zenify service extensions.
   ///
@@ -78,14 +86,22 @@ class ZenServiceExtensions {
     String method,
     Map<String, String> parameters,
   ) async {
-    final containers = _targetContainers();
+    final containers = _targetContainers(
+      containerId: parameters['containerId'],
+    );
 
     switch (method) {
+      case 'ext.zenify.getContainers':
+        return {'containers': buildContainers(containers: containers)};
+
+      case 'ext.zenify.getOverrides':
+        return {'overrides': buildOverrides(containers: containers)};
+
       case 'ext.zenify.getScopes':
-        return {'scopes': buildScopeHierarchy()};
+        return {'scopes': buildScopeHierarchy(containers: containers)};
 
       case 'ext.zenify.getQueries':
-        return {'queries': getQueryList()};
+        return {'queries': getQueryList(containers: containers)};
 
       case 'ext.zenify.getQueryStats':
         return {'stats': _aggregateQueryStats(containers)};
@@ -219,6 +235,8 @@ class ZenServiceExtensions {
               'payload': j.payload,
               'createdAt': j.createdAt.millisecondsSinceEpoch,
               'retryCount': j.retryCount,
+              'containerId': container.id,
+              'containerName': container.name,
             });
           }
         }
@@ -234,7 +252,7 @@ class ZenServiceExtensions {
         return {'stats': ZenSystemStats.getStatsForContainers(containers)};
 
       case 'ext.zenify.getMetrics':
-        return {'metrics': buildMetrics()};
+        return {'metrics': buildMetrics(containers: containers)};
 
       default:
         return {'error': 'Unknown extension method: $method'};
@@ -324,16 +342,77 @@ class ZenServiceExtensions {
     return results;
   }
 
+  /// Build summary list of active [ZenContainer]s for DevTools v3 container
+  /// switching and diagnostics.
+  @visibleForTesting
+  static List<Map<String, dynamic>> buildContainers({
+    List<ZenContainer>? containers,
+  }) {
+    final targets = containers ?? _targetContainers();
+    return targets
+        .map(
+          (container) => {
+            'id': container.id,
+            'name': container.name,
+            'isGlobal': identical(container, ZenContainer.global),
+            'scopeCount': container.allScopes.length,
+            'queryCount': container.queryCache
+                .getAllQueries()
+                .where((q) => !q.isDisposed)
+                .length,
+            'streamQueryCount': container.queryCache
+                .getAllStreamQueries()
+                .where((q) => !q.isDisposed)
+                .length,
+            'activeFetches': container.activeFetches.value,
+            'activeMutations': container.activeMutations.value,
+            'queuedMutations': container.mutationQueue.pendingCount,
+            'overrideCount': container.overrides.length,
+            'unusedOverrideCount': container.unusedOverrides.length,
+            'observerCount': container.observers.length,
+          },
+        )
+        .toList();
+  }
+
+  /// Build override inspection list across active containers (consumed vs.
+  /// unused, with kind and optional tag).
+  @visibleForTesting
+  static List<Map<String, dynamic>> buildOverrides({
+    List<ZenContainer>? containers,
+  }) {
+    final targets = containers ?? _targetContainers();
+    final results = <Map<String, dynamic>>[];
+
+    for (final container in targets) {
+      for (final override in container.overrides) {
+        results.add({
+          'containerId': container.id,
+          'containerName': container.name,
+          'overrideKey': override.overrideKey,
+          'targetType': override.targetType.toString(),
+          'tag': override.tag,
+          'kind': override.kind,
+          'consumed': container.isOverrideConsumed(override.overrideKey),
+        });
+      }
+    }
+
+    return results;
+  }
+
   /// Build comprehensive metrics matching `ZenifyMetrics.fromJson`.
   @visibleForTesting
-  static Map<String, dynamic> buildMetrics() {
-    final containers = _targetContainers();
+  static Map<String, dynamic> buildMetrics({
+    List<ZenContainer>? containers,
+  }) {
+    final targets = containers ?? _targetContainers();
     final allScopes = <ZenScope>[];
     var activeFetches = 0;
     var activeMutations = 0;
     var queuedMutations = 0;
 
-    for (final container in containers) {
+    for (final container in targets) {
       for (final scope in container.allScopes) {
         if (!allScopes.contains(scope)) {
           allScopes.add(scope);
@@ -344,7 +423,7 @@ class ZenServiceExtensions {
       queuedMutations += container.mutationQueue.pendingCount;
     }
 
-    final queryStats = _aggregateQueryStats(containers);
+    final queryStats = _aggregateQueryStats(targets);
 
     int totalControllers = 0;
     int totalServices = 0;
@@ -380,11 +459,13 @@ class ZenServiceExtensions {
 
   /// Get list of all queries and stream queries with their metadata matching `QueryCacheData.fromJson`.
   @visibleForTesting
-  static List<Map<String, dynamic>> getQueryList() {
-    final containers = _targetContainers();
+  static List<Map<String, dynamic>> getQueryList({
+    List<ZenContainer>? containers,
+  }) {
+    final targets = containers ?? _targetContainers();
     final results = <Map<String, dynamic>>[];
 
-    for (final container in containers) {
+    for (final container in targets) {
       results.addAll(
         container.queryCache
             .getAllQueries()
@@ -432,6 +513,8 @@ class ZenServiceExtensions {
       'tags': query.tags,
       'data': dataPreview,
       'fetchStatus': 'idle',
+      'containerId': query.container.id,
+      'containerName': query.container.name,
     };
   }
 
@@ -465,16 +548,20 @@ class ZenServiceExtensions {
       'tags': query.tags,
       'data': dataPreview,
       'fetchStatus': query.fetchStatus.value.name,
+      'containerId': query.container.id,
+      'containerName': query.container.name,
     };
   }
 
   /// Build hierarchical scope tree starting from root scopes across all active containers.
   @visibleForTesting
-  static List<Map<String, dynamic>> buildScopeHierarchy() {
-    final containers = _targetContainers();
+  static List<Map<String, dynamic>> buildScopeHierarchy({
+    List<ZenContainer>? containers,
+  }) {
+    final targets = containers ?? _targetContainers();
     final rootScopes = <ZenScope>[];
 
-    for (final container in containers) {
+    for (final container in targets) {
       for (final scope in container.allScopes) {
         if (scope.parent == null && !rootScopes.contains(scope)) {
           rootScopes.add(scope);
@@ -508,6 +595,8 @@ class ZenServiceExtensions {
       'services': breakdown['services'] ?? [],
       'others': breakdown['others'] ?? [],
       'children': scope.childScopes.map(scopeToMap).toList(),
+      'containerId': scope.container.id,
+      'containerName': scope.container.name,
     };
   }
 }

@@ -227,4 +227,129 @@ void main() {
       p2.dispose();
     });
   });
+
+  group('ZenMultiListener & optional ZenListener.child', () {
+    testWidgets('ZenListener without child renders SizedBox.shrink and fires',
+        (tester) async {
+      final count = 0.obs();
+      final seen = <int>[];
+
+      await tester.pumpWidget(
+        TestApp(
+          home: Column(
+            children: [
+              ZenListener<int>(
+                listen: count,
+                listener: (_, v) => seen.add(v),
+              ),
+              const Text('Sibling'),
+            ],
+          ),
+        ),
+      );
+
+      expect(find.text('Sibling'), findsOneWidget);
+      count.value = 1;
+      count.value = 2;
+      await tester.pump();
+      expect(seen, [1, 2]);
+      count.dispose();
+    });
+
+    testWidgets(
+        'ZenMultiListener composes heterogeneous listeners with zero child rebuilds and clean disposal',
+        (tester) async {
+      final err = RxnString(null);
+      final count = 0.obs();
+      final saved = false.obs();
+      final events = <String>[];
+      var childBuilds = 0;
+
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenMultiListener(
+            listeners: [
+              ZenListener<String?>(
+                listen: err,
+                listenWhen: (prev, curr) => curr != null && curr != prev,
+                listener: (_, msg) => events.add('err:$msg'),
+              ),
+              ZenListener<int>(
+                listen: count,
+                fireImmediately: true,
+                listener: (_, v) => events.add('count:$v'),
+              ),
+              ZenListener<bool>(
+                listen: saved,
+                listenWhen: (_, v) => v,
+                listener: (_, __) => events.add('saved'),
+              ),
+            ],
+            child: Builder(
+              builder: (_) {
+                childBuilds++;
+                return const Text('MultiBody');
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      expect(find.text('MultiBody'), findsOneWidget);
+      expect(events, ['count:0']);
+      expect(childBuilds, 1);
+
+      err.value = 'network';
+      count.value = 5;
+      saved.value = true;
+      await tester.pump();
+
+      expect(events, ['count:0', 'err:network', 'count:5', 'saved']);
+      expect(childBuilds, 1);
+
+      // Empty listeners list renders child directly
+      await tester.pumpWidget(
+        const TestApp(
+          home: ZenMultiListener(
+            listeners: [],
+            child: Text('EmptyListeners'),
+          ),
+        ),
+      );
+      expect(find.text('EmptyListeners'), findsOneWidget);
+
+      // Previous listeners were disposed on unmount
+      err.value = 'ignored';
+      count.value = 99;
+      await tester.pump();
+      expect(events, ['count:0', 'err:network', 'count:5', 'saved']);
+
+      err.dispose();
+      count.dispose();
+      saved.dispose();
+    });
+
+    testWidgets(
+        'ZenMultiListener asserts if an inner ZenListener specifies its own child',
+        (tester) async {
+      final count = 0.obs();
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenMultiListener(
+            listeners: [
+              ZenListener<int>(
+                listen: count,
+                listener: (_, __) {},
+                child: const Text('AccidentalInnerChild'),
+              ),
+            ],
+            child: const Text('OuterChild'),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isA<AssertionError>());
+      count.dispose();
+    });
+  });
 }

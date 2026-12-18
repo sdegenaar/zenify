@@ -180,6 +180,41 @@ class Zen {
   static Future<void> refetchQueries([dynamic filterOrPredicate]) =>
       ZenContainer.global.refetchQueries(filterOrPredicate);
 
+  /// Fetch and cache data for [queryKey] on [ZenContainer.global], returning
+  /// cached data if still fresh (unless [force] is `true`). Rethrows errors.
+  static Future<T> fetchQuery<T>({
+    required Object queryKey,
+    required Future<T> Function() fetcher,
+    Duration? staleTime,
+    Duration? cacheTime,
+    bool force = false,
+  }) =>
+      ZenContainer.global.fetchQuery<T>(
+        queryKey: queryKey,
+        fetcher: fetcher,
+        staleTime: staleTime,
+        cacheTime: cacheTime,
+        force: force,
+      );
+
+  /// Return non-expired cached data for [queryKey] immediately (optionally
+  /// revalidating in the background when [revalidateIfStale] is `true`), or
+  /// fetch and cache it via [fetchQuery].
+  static Future<T> ensureQueryData<T>({
+    required Object queryKey,
+    required Future<T> Function() fetcher,
+    Duration? staleTime,
+    Duration? cacheTime,
+    bool revalidateIfStale = false,
+  }) =>
+      ZenContainer.global.ensureQueryData<T>(
+        queryKey: queryKey,
+        fetcher: fetcher,
+        staleTime: staleTime,
+        cacheTime: cacheTime,
+        revalidateIfStale: revalidateIfStale,
+      );
+
   //
   // GLOBAL QUERY & MUTATION HOOKS
   //

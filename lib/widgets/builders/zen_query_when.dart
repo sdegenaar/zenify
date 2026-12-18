@@ -29,6 +29,7 @@ extension ZenQueryWhenExtension<T> on ZenQuery<T> {
     Widget Function()? idle,
     bool autoFetch = true,
     bool showStaleData = true,
+    bool keepPreviousData = false,
   }) {
     return ZenQueryBuilder<T>(
       query: this,
@@ -38,6 +39,7 @@ extension ZenQueryWhenExtension<T> on ZenQuery<T> {
       idle: idle,
       autoFetch: autoFetch,
       showStaleData: showStaleData,
+      keepPreviousData: keepPreviousData,
     );
   }
 }

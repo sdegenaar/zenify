@@ -735,6 +735,59 @@ void main() {
         ),
       );
     });
+
+    testWidgets(
+        'ZenProvider.scoped routes ZenOverride.scoped to child scope with parent deps and disposes on unmount',
+        (WidgetTester tester) async {
+      var prodFactoryCalled = false;
+      late _ScopedTestController overriddenCtrl;
+
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenRootScope(
+            overrides: [
+              ZenOverride.scoped<_ScopedTestController>((scope) {
+                overriddenCtrl = _ScopedTestController(
+                  service: _FakeTestService(
+                    'override+${scope.find<TestService>().getValue()}',
+                  ),
+                  counter: scope.find<CounterController>(),
+                );
+                return overriddenCtrl;
+              }),
+            ],
+            child: ZenProvider(
+              moduleBuilder: () => TestModule(),
+              child: ZenProvider.scoped<_ScopedTestController>(
+                create: (scope) {
+                  prodFactoryCalled = true;
+                  return _ScopedTestController(
+                    service: scope.find<TestService>(),
+                    counter: scope.find<CounterController>(),
+                  );
+                },
+                child: Builder(
+                  builder: (context) {
+                    final ctrl = context.controller<_ScopedTestController>();
+                    return Text('scoped=${ctrl.service.getValue()}');
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(prodFactoryCalled, isFalse);
+      expect(find.text('scoped=override+test-value'), findsOneWidget);
+      expect(overriddenCtrl.isDisposed, isFalse);
+
+      // Unmount child provider -> child-bound scoped override disposes cleanly
+      await tester.pumpWidget(const TestApp(home: SizedBox.shrink()));
+      await tester.pumpAndSettle();
+      expect(overriddenCtrl.isDisposed, isTrue);
+    });
   });
 }
 

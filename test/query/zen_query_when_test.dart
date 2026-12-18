@@ -167,5 +167,64 @@ void main() {
       await tester.pumpAndSettle();
       expect(fetchCount, greaterThan(countAfterFirst));
     });
+
+    testWidgets(
+        'keepPreviousData: true forwards to ZenQueryBuilder across query swaps',
+        (tester) async {
+      final q1 = ZenQuery<String>(
+        queryKey: 'when-prev-1',
+        fetcher: (_) async => 'page-1',
+        config: const ZenQueryConfig(refetchOnMount: RefetchBehavior.never),
+      );
+      await q1.fetch();
+
+      var releaseSecond = false;
+      final q2 = ZenQuery<String>(
+        queryKey: 'when-prev-2',
+        fetcher: (_) async {
+          while (!releaseSecond) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          return 'page-2';
+        },
+        config: const ZenQueryConfig(refetchOnMount: RefetchBehavior.never),
+      );
+
+      await tester.pumpWidget(
+        TestApp(
+          home: TestScaffold(
+            body: q1.when(
+              keepPreviousData: true,
+              data: (d) => Text('data:$d'),
+              loading: () => const Text('loading'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('data:page-1'), findsOneWidget);
+
+      await tester.pumpWidget(
+        TestApp(
+          home: TestScaffold(
+            body: q2.when(
+              keepPreviousData: true,
+              data: (d) => Text('data:$d'),
+              loading: () => const Text('loading'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      // Shows page-1 instead of flashing loading while q2 fetches
+      expect(find.text('data:page-1'), findsOneWidget);
+
+      releaseSecond = true;
+      await tester.pumpAndSettle();
+      expect(find.text('data:page-2'), findsOneWidget);
+
+      q1.dispose();
+      q2.dispose();
+    });
   });
 }
