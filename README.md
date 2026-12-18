@@ -19,25 +19,34 @@ class CounterController extends ZenController {
 }
 
 // No init, no modules, no router required:
-ZenProvider.create<CounterController>(
-  create: () => CounterController(),
-  child: const CounterPage(),
-);
+void main() => runApp(
+      MaterialApp(
+        home: ZenProvider.create<CounterController>(
+          create: () => CounterController(),
+          child: const CounterPage(),
+        ),
+      ),
+    );
 
 class CounterPage extends ZenView<CounterController> {
   const CounterPage({super.key});
 
   @override
   Widget build(BuildContext context, CounterController c) {
-    return ElevatedButton(
-      onPressed: c.increment,
-      child: ZenObserver(() => Text('${c.count.value}')),
+    return Scaffold(
+      body: Center(
+        child: ZenObserver(() => Text('${c.count.value}')),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: c.increment,
+        child: const Icon(Icons.add),
+      ),
     );
   }
 }
 ```
 
-That's the whole thing. The controller is created when the page appears and **disposed automatically** when it leaves the tree.
+That's the whole app. The controller is created when the page appears and **disposed automatically** when it leaves the tree.
 
 ---
 
@@ -98,7 +107,7 @@ dependencies:
 
 ### 2. Add reactive state to a screen
 
-The counter at the top of this page is a complete, runnable screen — no `Zen.init()`, no modules, and no root wrapper required:
+The counter at the top of this page is a complete app — paste it into a new Flutter project with `import 'package:flutter/material.dart';` and `import 'package:zenify/zenify.dart';`. No `Zen.init()`, no modules, and no root wrapper required:
 
 1. **`ZenProvider.create<CounterController>`** creates the controller and disposes it automatically when the widget unmounts.
 2. **`ZenView<CounterController>`** hands the controller directly into `build()` — zero lookup code.
@@ -118,8 +127,8 @@ class UserController extends ZenController {
   );
 }
 
-// In your widget:
-controller.userQuery.when(
+// Inside ZenView<UserController>.build(context, controller):
+return controller.userQuery.when(
   data: (user) => Text('Hello ${user.name}'),
   loading: () => const CircularProgressIndicator(),
   error: (e, retry) => ElevatedButton(onPressed: retry, child: const Text('Retry')),
@@ -143,7 +152,7 @@ Everything above works with zero setup. When your app needs more structure, adop
 
 ## 🏗️ Understanding Scopes (The Foundation)
 
-Every Flutter developer has written this — the manual lifecycle tax:
+Cleaning up after yourself is the other half of state management — the manual lifecycle tax:
 
 ```dart
 // Without scoped DI — every feature carries this burden

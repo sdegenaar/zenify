@@ -257,17 +257,20 @@ void main() {
         (tester) async {
       late _HeroCounterController created;
 
-      await tester.pumpWidget(
-        TestApp(
-          home: ZenProvider.create<_HeroCounterController>(
-            create: () {
-              created = _HeroCounterController();
-              return created;
-            },
-            child: const _HeroCounterPage(),
-          ),
-        ),
-      );
+      // Mirrors the README `main()`: `runApp(MaterialApp(home: ZenProvider.create...))`.
+      // `TestApp` (a plain WidgetsApp) stands in for MaterialApp because test/
+      // is guarded against package:flutter/material.dart imports.
+      Widget heroApp() => TestApp(
+            home: ZenProvider.create<_HeroCounterController>(
+              create: () {
+                created = _HeroCounterController();
+                return created;
+              },
+              child: const _HeroCounterPage(),
+            ),
+          );
+
+      await tester.pumpWidget(heroApp());
 
       expect(find.text('0'), findsOneWidget);
       await tester.tap(find.byType(TestButton));
@@ -327,9 +330,13 @@ class _HeroCounterPage extends ZenView<_HeroCounterController> {
 
   @override
   Widget build(BuildContext context, _HeroCounterController c) {
-    return TestButton(
-      onPressed: c.increment,
-      child: ZenObserver(() => Text('${c.count.value}')),
+    // README uses Scaffold + Center + FloatingActionButton (Material);
+    // TestButton is the Material-free equivalent tap target.
+    return Center(
+      child: TestButton(
+        onPressed: c.increment,
+        child: ZenObserver(() => Text('${c.count.value}')),
+      ),
     );
   }
 }

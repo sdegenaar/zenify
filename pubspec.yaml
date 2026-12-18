@@ -1,7 +1,7 @@
 name: zenify
 description: "Flutter state management with isolated containers, scoped DI, automatic query caching, and offline-first sync. Zero third-party dependencies and no code generation."
 
-version: 3.0.0
+version: 3.0.1
 homepage: https://github.com/sdegenaar/zenify
 repository: https://github.com/sdegenaar/zenify
 issue_tracker: https://github.com/sdegenaar/zenify/issues
