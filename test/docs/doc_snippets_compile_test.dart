@@ -61,17 +61,16 @@ class _DocCounterView extends ZenView<_DocCounterController> {
 }
 
 void main() {
-  setUp(() async {
-    await Zen.init(
-      storage: InMemoryStorage(),
-      registerDevTools: false,
-    );
-    ZenQueryCache.instance.configureForTesting(useRealTimers: false);
-  });
-
-  tearDown(Zen.reset);
-
   group('Canonical doc snippets compile & execute as documented', () {
+    setUp(() async {
+      await Zen.init(
+        storage: InMemoryStorage(),
+        registerDevTools: false,
+      );
+      ZenQueryCache.instance.configureForTesting(useRealTimers: false);
+    });
+
+    tearDown(Zen.reset);
     testWidgets('3-tier DI, ZenRoute, ZenView, controller factories & Rx.batch',
         (tester) async {
       // Tier 1: RootScope auto-permanent ZenService + ZenQueryClient defaults
@@ -246,6 +245,116 @@ void main() {
       profile.dispose();
     });
   });
+
+  group(
+      'README zero-setup hero & Quick Start snippets (no Zen.init, no ZenRootScope)',
+      () {
+    setUp(Zen.reset);
+    tearDown(Zen.reset);
+
+    testWidgets(
+        'hero counter runs and auto-disposes with ZenProvider.create, ZenView & ZenObserver',
+        (tester) async {
+      late _HeroCounterController created;
+
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenProvider.create<_HeroCounterController>(
+            create: () {
+              created = _HeroCounterController();
+              return created;
+            },
+            child: const _HeroCounterPage(),
+          ),
+        ),
+      );
+
+      expect(find.text('0'), findsOneWidget);
+      await tester.tap(find.byType(TestButton));
+      await tester.pump();
+      expect(find.text('1'), findsOneWidget);
+      expect(created.isDisposed, isFalse);
+
+      // Unmount proves automatic disposal
+      await tester.pumpWidget(const TestApp(home: SizedBox.shrink()));
+      await tester.pump();
+      expect(created.isDisposed, isTrue);
+    });
+
+    testWidgets(
+        'The Problem ZenQueryConsumer & Quick Start controller query().when() work with zero setup',
+        (tester) async {
+      ZenQueryCache.instance.configureForTesting(useRealTimers: false);
+
+      // The Problem: inline ZenQueryConsumer (no controller, no Zen.init, no ZenRootScope)
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenQueryConsumer<String>(
+            queryKey: 'user:1',
+            fetcher: (_) async => 'Ada',
+            data: (name) => Text('Profile:$name'),
+            loading: () => const Text('LoadingConsumer'),
+            error: (e, retry) => Text('Err:$e'),
+          ),
+        ),
+      );
+      expect(find.text('LoadingConsumer'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('Profile:Ada'), findsOneWidget);
+
+      // Quick Start Step 3: controller-owned query() + .when()
+      await tester.pumpWidget(
+        TestApp(
+          home: ZenProvider.create<_HeroUserController>(
+            create: () => _HeroUserController(),
+            child: const _HeroUserPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Hello Grace'), findsOneWidget);
+    });
+  });
+}
+
+class _HeroCounterController extends ZenController {
+  final count = 0.obs();
+  void increment() => count.value++;
+}
+
+class _HeroCounterPage extends ZenView<_HeroCounterController> {
+  const _HeroCounterPage();
+
+  @override
+  Widget build(BuildContext context, _HeroCounterController c) {
+    return TestButton(
+      onPressed: c.increment,
+      child: ZenObserver(() => Text('${c.count.value}')),
+    );
+  }
+}
+
+class _HeroUserController extends ZenController {
+  late final userQuery = query<String>(
+    queryKey: ['user', 42],
+    fetcher: (_) async => 'Grace',
+  );
+}
+
+class _HeroUserPage extends ZenView<_HeroUserController> {
+  const _HeroUserPage();
+
+  @override
+  Widget build(BuildContext context, _HeroUserController controller) {
+    return controller.userQuery.when(
+      data: (name) => Text('Hello $name'),
+      loading: () => const Text('LoadingUser'),
+      error: (e, retry) => TestButton(
+        onPressed: retry,
+        child: const Text('Retry'),
+      ),
+    );
+  }
 }
 
 class _DocUser {

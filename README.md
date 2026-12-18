@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Zenify</h1>
-  <p><em>The state management framework that works the way Flutter works.</em></p>
-  <p><b>Zero-Singleton Containers • Scoped DI & Auto-Disposal • Query Caching & Offline Sync • Zero Dependencies • No Codegen</b></p>
+  <p><em>Simple reactive state, scoped dependency injection, and built-in API caching for Flutter.</em></p>
+  <p><b>No code generation • Zero dependencies • Automatic cleanup</b></p>
 </div>
 
 [![pub package](https://img.shields.io/pub/v/zenify.svg)](https://pub.dev/packages/zenify)
@@ -10,37 +10,34 @@
 [![codecov](https://codecov.io/gh/sdegenaar/zenify/branch/main/graph/badge.svg)](https://codecov.io/gh/sdegenaar/zenify)
 [![license: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Zenify `v3.0` is a complete, tree-scoped Flutter state management framework** uniting instantiable `ZenContainer` isolation (`ZenRootScope`), hierarchical DI with declarative `ZenOverride`s, structured `ZenContainerObserver` telemetry, fine-grained reactivity (`ZenObserver`, `ZenListener`, `ZenSelector`), and a native async & offline query engine — with **zero third-party dependencies**, **zero `material.dart` coupling**, **no code generation**, and **100% line coverage**.
+Write a controller, show its state, and let Zenify handle the lifecycle. When you need more, dependency injection, API caching, and offline sync are built right in — scaling cleanly to isolated scopes and effortless test overrides without a rewrite.
 
 ```dart
-// 1. Isolated root container — zero global singletons, auto-disposed on unmount
-runApp(
-  ZenRootScope(
-    storage: myStorage,
-    modules: [AppModule()],
-    observers: [CrashlyticsObserver()],
-    child: const MyApp(),
-  ),
+class CounterController extends ZenController {
+  final count = 0.obs();
+  void increment() => count.value++;
+}
+
+// No init, no modules, no router required:
+ZenProvider.create<CounterController>(
+  create: () => CounterController(),
+  child: const CounterPage(),
 );
 
-// 2. Parallel-safe widget tests — override root or deep route deps, zero Zen.reset()
-await tester.pumpWidget(
-  ZenRootScope(
-    modules: [AppModule()],
-    overrides: [ZenOverride.value<ApiClient>(FakeApiClient())],
-    child: const MyApp(),
-  ),
-);
+class CounterPage extends ZenView<CounterController> {
+  const CounterPage({super.key});
 
-// 3. Fine-grained UI — auto-tracking, zero-rebuild side effects, leaf slice selection
-ZenObserver(() => Text('${controller.count.value}'))
-ZenListener<String?>(listen: ctrl.error, listener: (ctx, msg) => showToast(ctx, msg!), child: body)
-ZenSelector<User, String>(rx: ctrl.user, selector: (u) => u.name, builder: (_, name) => Text(name))
-
-// 4. Built-in server state — caching, SWR, pagination, offline queue & optimistic rollback
-late final feedQuery = query<List<Post>>(queryKey: 'feed', fetcher: (_) => api.getPosts());
-late final addPost   = listPutMutation<Post>(queryKey: 'feed', mutationFn: api.createPost);
+  @override
+  Widget build(BuildContext context, CounterController c) {
+    return ElevatedButton(
+      onPressed: c.increment,
+      child: ZenObserver(() => Text('${c.count.value}')),
+    );
+  }
+}
 ```
+
+That's the whole thing. The controller is created when the page appears and **disposed automatically** when it leaves the tree.
 
 ---
 
@@ -90,28 +87,59 @@ This is what TanStack Query brought to the web. Zenify brings it to Flutter — 
 
 ---
 
-## 🏛️ Built on Flutter's Foundations — Zero Hidden Global Magic
+## 🚀 Quick Start (30 seconds)
 
-Every engineering constraint senior Flutter teams care about is built into the core:
+### 1. Install
 
-- **Instantiable `ZenContainer` isolation:** Root scopes, child scope registries, `ZenQueryCache`, `ZenMutationQueue`, lifecycle observers, and active fetch/mutation counters all live on an instantiable `ZenContainer` bound via `ZenRootScope`. Mount side-by-side app trees or run parallel widget tests with **zero global singletons** and **zero `Zen.reset()`**. *(Existing `Zen.*` calls still work cleanly as a thin facade over `ZenContainer.global` for incremental migration.)*
-- **Widget-tree DI & automatic disposal:** `ZenRoute` and `ZenProvider` resolve dependencies by walking Flutter's native `InheritedWidget` tree and dispose modules, controllers, workers, and scoped queries on `State.dispose()` — no mutable `currentScope` pointer and no custom `MaterialApp` or router lock-in.
-- **Declarative overrides & observability:** Swap root or deep route dependencies in tests with `ZenOverride.value` / `.lazy` (without editing production modules), and forward every scope, query, stream, and mutation error to Crashlytics or Sentry from one `ZenContainerObserver`.
-- **Native `ValueNotifier` reactivity:** `.obs()`, lazy glitch-free `RxComputed`, `Rx.batch()`, `ZenObserver`, `ZenListener`, and `ZenSelector` build directly on Flutter's `ValueNotifier` / `ValueListenable` — **zero third-party dependencies**, **zero `material.dart` imports**, and **100% line coverage** enforced in CI.
-- **Self-diagnosing mistakes:** In debug mode, `ZenDependencyNotFoundException` automatically detects split-brain lookups between `ZenContainer.global` (`Zen.find` / `.to`) and active `ZenRootScope` containers and prints the exact container name and fix.
+```yaml
+dependencies:
+  zenify: ^3.0.0
+```
+
+### 2. Add reactive state to a screen
+
+The counter at the top of this page is a complete, runnable screen — no `Zen.init()`, no modules, and no root wrapper required:
+
+1. **`ZenProvider.create<CounterController>`** creates the controller and disposes it automatically when the widget unmounts.
+2. **`ZenView<CounterController>`** hands the controller directly into `build()` — zero lookup code.
+3. **`ZenObserver`** rebuilds only the widgets that read `.value`.
+
+[See complete counter example →](https://github.com/sdegenaar/zenify/blob/main/example/lib/demos/01_counter/counter_demo.dart)
+
+### 3. Share cached server state from a controller
+
+For inline reads, use `ZenQueryConsumer` (above). When multiple widgets or actions share a query, declare it right on your controller — it is cached, deduplicated, and auto-disposed with the controller:
+
+```dart
+class UserController extends ZenController {
+  late final userQuery = query<User>(
+    queryKey: ['user', 42],
+    fetcher: (_) => api.getUser(42),
+  );
+}
+
+// In your widget:
+controller.userQuery.when(
+  data: (user) => Text('Hello ${user.name}'),
+  loading: () => const CircularProgressIndicator(),
+  error: (e, retry) => ElevatedButton(onPressed: retry, child: const Text('Retry')),
+)
+```
+
+### As your app grows
+
+Everything above works with zero setup. When your app needs more structure, adopt each piece incrementally:
+
+| When you need… | Reach for | Learn more |
+|---|---|---|
+| App-wide services & isolated widget trees / tests | `ZenRootScope(modules: [AppModule()], child: ...)` | [Scopes](#-understanding-scopes-the-foundation) |
+| A feature with several controllers & shared deps | `ZenRoute(moduleBuilder: ..., page: ...)` | [Hierarchical Scopes Guide](https://github.com/sdegenaar/zenify/blob/main/doc/hierarchical_scopes_guide.md) |
+| Fake dependencies in parallel widget tests | `ZenOverride.value<Api>(FakeApi())` | [Testing](#-testing) |
+| Toasts, dialogs, or navigation on state changes | `ZenListener` / `ZenSelector` | [Reactivity](#6-zero-boilerplate-reactivity-zenobserver-zenlistener-zenselector) |
+
+> **Upgrading or migrating?** [V2 → V3.0.0 Migration Guide](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v3_0_0.md) · [GetX Migration Guide](https://github.com/sdegenaar/zenify/blob/main/doc/migration_guide.md) · [V1 → V2 Migration Guide](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v2_0_0.md)
 
 ---
-
-> **Upgrading from v2.x to v3.0.0?** `Zen.*` remains fully supported as a facade over `ZenContainer.global`; adopting `ZenRootScope` is incremental.
-> [V3.0.0 Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v3_0_0.md)
-
-> **Coming from GetX?** Keep the terse `.obs()` + controller ergonomics while upgrading to tree-scoped isolation, `ZenOverride`, and `ZenQuery`.
-> [GetX Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_guide.md)
-
-> **Still on V1?** [V1 → V2 Migration Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/migration_v2_0_0.md)
-
----
-
 
 ## 🏗️ Understanding Scopes (The Foundation)
 
@@ -225,79 +253,15 @@ flowchart TD
 
 ---
 
-## 🚀 Quick Start (30 seconds)
+## 🏛️ Built for Production — Works the Way Flutter Works
 
-### 1. Install
+Starts simple, scales without compromises. Every engineering guarantee senior Flutter teams care about is built into the core:
 
-```yaml
-dependencies:
-  zenify: ^3.0.0
-```
-
-### 2. Initialize
-
-```dart
-void main() {
-  runApp(
-    ZenRootScope(
-      modules: [AppModule()],
-      child: const MyApp(),
-    ),
-  );
-}
-```
-
-> Prefer the classic imperative style? `Zen.init(); runApp(const MyApp());` continues to work identically via `ZenContainer.global`.
-
-### 3. Create a Controller
-
-```dart
-class CounterController extends ZenController {
-  final count = 0.obs();
-  void increment() => count.value++;
-}
-```
-
-### 4. Provide & Consume
-
-```dart
-// 1. Register — a module puts the controller into its route scope
-class CounterModule extends ZenModule {
-  @override
-  void register(ZenScope scope) {
-    scope.put<CounterController>(CounterController());
-  }
-}
-
-// In your router — ZenRoute creates the scope and runs the module:
-ZenRoute(
-  moduleBuilder: () => CounterModule(),
-  page: const CounterPage(),
-)
-
-// 2. Consume — controller is injected directly into build(), zero lookup code
-class CounterPage extends ZenView<CounterController> {
-  const CounterPage({super.key});
-
-  @override
-  Widget build(BuildContext context, CounterController controller) {
-    return Scaffold(
-      body: Center(
-        // 3. React — rebuilds only this Text when count changes
-        child: ZenObserver(() => Text('${controller.count.value}')),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: controller.increment,
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
-}
-```
-
-**That's it.** The controller is scoped to the route, auto-disposed on pop, multi-instance safe.
-
-[See complete example →](https://github.com/sdegenaar/zenify/blob/main/example/lib/demos/01_counter/counter_demo.dart)
+- **Instantiable `ZenContainer` isolation:** Root scopes, child scopes, `ZenQueryCache`, `ZenMutationQueue`, lifecycle observers, and fetch/mutation counters live on an instantiable `ZenContainer` bound via `ZenRootScope`. Mount side-by-side app trees or run parallel widget tests with **zero global singletons** and **zero `Zen.reset()`**. *(Existing `Zen.*` calls still work cleanly as a thin facade over `ZenContainer.global`.)*
+- **Widget-tree DI & automatic disposal:** `ZenRoute` and `ZenProvider` resolve dependencies via Flutter's native `InheritedWidget` tree and dispose modules, controllers, workers, and scoped queries on `State.dispose()` — no custom `MaterialApp` or router lock-in.
+- **Declarative overrides & observability:** Swap root or deep route dependencies in tests with `ZenOverride.value` / `.lazy` without editing production modules, and forward scope, query, stream, and mutation errors to Crashlytics or Sentry from one `ZenContainerObserver`.
+- **Native `ValueNotifier` reactivity:** `.obs()`, lazy glitch-free `RxComputed`, `Rx.batch()`, `ZenObserver`, `ZenListener`, and `ZenSelector` build directly on Flutter's `ValueNotifier` / `ValueListenable` — **zero third-party dependencies**, **zero `material.dart` imports**, and **100% line coverage** enforced in CI.
+- **Self-diagnosing mistakes:** In debug mode, `ZenDependencyNotFoundException` automatically detects split-brain lookups between `ZenContainer.global` (`Zen.find` / `.to`) and active `ZenRootScope` containers and prints the exact container name and fix.
 
 ---
 
