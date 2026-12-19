@@ -559,7 +559,7 @@ ShellRoute(
 6. `ZenController` is **not auto-permanent** — pass `isPermanent: true` explicitly for global registration. Controller `onInit()` exceptions safely restore `currentParentController`.
 7. `ZenObserver`, `ZenListener<T>`, and `ZenSelector<T, R>` are **not scope-bound** — they work with any `Rx<T>` / `ValueListenable<T>`, with stack-based tracking for nested `RxComputed` / `ZenObserver` widgets.
 8. `ZenView` is **strictly tree-bound** — works inside `ZenRootScope`, `ZenRoute`, and `ZenProvider`; a bare `Zen.put<T>()` outside any `ZenRootScope` + `ZenView<T>` throws `ZenControllerNotFoundException`.
-9. **Zero `material.dart` dependency & multi-container DevTools** — Zenify's entire `lib/` surface uses `package:flutter/widgets.dart` / `foundation.dart` only, and all 17 `ext.zenify.*` endpoints (including `ext.zenify.getContainers`, `ext.zenify.getOverrides`, and optional `containerId` filtering) aggregate cleanly across `ZenContainer.activeContainers` while preserving 100% wire compatibility with `zenify_devtools_extension` `v2.0.0`.
+9. **Zero `material.dart` dependency & multi-container DevTools** — Zenify's entire `lib/` surface uses `package:flutter/widgets.dart` / `foundation.dart` only, and all 17 `ext.zenify.*` endpoints (including `ext.zenify.getContainers`, `ext.zenify.getOverrides`, and optional `containerId` filtering) power `zenify_devtools_extension` `^3.0.0` while preserving 100% wire compatibility with `v2.0.0`.
 
 ---
 

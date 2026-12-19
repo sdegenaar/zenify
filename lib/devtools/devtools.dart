@@ -24,7 +24,7 @@
 ///
 /// ```yaml
 /// dev_dependencies:
-///   zenify_devtools_extension: ^1.0.0
+///   zenify_devtools_extension: ^3.0.0
 /// ```
 library;
 

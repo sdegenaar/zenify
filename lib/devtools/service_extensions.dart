@@ -14,8 +14,9 @@ import '../utils/zen_scope_inspector.dart';
 /// Service extensions for DevTools integration.
 ///
 /// Aggregates all active [ZenContainer]s (both [ZenContainer.global] and
-/// `ZenRootScope`-owned containers) while preserving 100% wire/schema
-/// compatibility with `zenify_devtools_extension` `v2.0.0`.
+/// `ZenRootScope`-owned containers) for `zenify_devtools_extension` `v3.0.0`
+/// (container switcher, override inspector, and per-container filtering) while
+/// preserving 100% wire/schema compatibility with `v2.0.0`.
 class ZenServiceExtensions {
   static bool _registered = false;
 

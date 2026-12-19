@@ -698,7 +698,7 @@ Zenify has a separate DevTools extension package for real-time inspection and de
 
 ```yaml
 dev_dependencies:
-  zenify_devtools_extension: ^2.0.0
+  zenify_devtools_extension: ^3.0.0
 ```
 
 ```dart
@@ -712,11 +712,12 @@ void main() {
 }
 ```
 
-**4-Tab Inspector:**
-1. **Scopes** — Visualize your 3-tier DI hierarchy (`RootScope`, modules, pages)
-2. **Query Cache** — Monitor, refetch, cancel, reset, and batch-invalidate queries
-3. **Mutations** — Track active mutations and inspect/replay the offline mutation queue
-4. **Metrics** — Live scope, controller, service, query, and mutation counters
+**Real-Time Inspector (`v3.0` Multi-Container Aware):**
+- **Container Switcher & Overrides** — Inspect active `ZenRootScope` / `ZenContainer` instances, filter views per container, and spot active vs. unused `ZenOverride`s
+- **Scopes** — Visualize your 3-tier DI hierarchy (`RootScope`, modules, pages)
+- **Query Cache** — Monitor, refetch, cancel, reset, and batch-invalidate queries
+- **Mutations** — Track active mutations and inspect/replay the offline mutation queue
+- **Metrics** — Live scope, controller, service, query, and mutation counters
 
 [Learn more →](https://pub.dev/packages/zenify_devtools_extension)
 
