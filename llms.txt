@@ -1,0 +1,53 @@
+# Zenify
+
+> Tree-scoped Flutter state management with instantiable containers (`ZenContainer` / `ZenRootScope`), hierarchical dependency injection with automatic disposal, fine-grained `ValueNotifier` reactivity (`ZenObserver`, `ZenListener`, `ZenMultiListener`, `ZenSelector`), and a built-in async & offline query engine (`ZenQuery`, `ZenInfiniteQuery`, `ZenStreamQuery`, `ZenMutation`). Zero third-party dependencies, zero `package:flutter/material.dart` imports in `lib/`, no code generation, and 100% line coverage.
+
+**Quick Reference (v3.1+):**
+
+- **Package:** `zenify: ^3.1.0` (`import 'package:zenify/zenify.dart';`)
+- **DevTools companion:** `zenify_devtools_extension: ^3.0.0` (multi-container switcher, active/unused override inspector, scope/query/mutation views)
+- **Zero-setup screen:** `ZenProvider.create<MyCtrl>(create: () => MyCtrl(), child: const MyPage())` + `class MyPage extends ZenView<MyCtrl>` with `Widget build(BuildContext context, MyCtrl c)` + `ZenObserver(() => Text('${c.count.value}'))`. No `Zen.init()`, modules, or root scope required for simple screens.
+- **App-level isolation & testing:** Wrap app or widget tests in `ZenRootScope(modules: [AppModule()], overrides: [...], observers: [...], storage: ..., child: const MyApp())` (or `ZenRootScope.value(container: c, child: ...)` for borrowed lifecycle). Zero `Zen.reset()` required.
+- **Scoped controller with parent DI:** `ZenProvider.scoped<LoginCtrl>(create: (scope) => LoginCtrl(auth: scope.find<AuthService>()), child: const LoginPage())`.
+- **Route modules:** `ZenRoute(moduleBuilder: () => FeatureModule(), page: const FeaturePage())` — parameter names are `moduleBuilder:` and `page:` (NOT `module:` or `child:`).
+- **Declarative overrides:** `ZenOverride.value<T>(fake)`, `ZenOverride.lazy<T>(() => fake)`, `ZenOverride.scoped<T>((scope) => FakeRepo(api: scope.find<ApiClient>()))`. Check `container.unusedOverrides` in strict tests.
+- **Safe lookups & `listen: false`:**
+  - `scope.find<T>()` returns **non-nullable `T`** and throws `ZenDependencyNotFoundException` if missing.
+  - For optional dependencies, use `scope.findOrNull<T>()`, `context.findInScopeOrNull<T>()`, `ZenProvider.findOrNull<T>(context)`, or `context.controllerOrNull<T>()` — **NEVER** chain `ZenProvider.maybeOf(context)?.find<T>()` or `context.zenScope?.find<T>()` (zero analyzer warnings, throws at runtime if `T` is absent).
+  - Pass `listen: false` inside callbacks (`onTap`, `onPressed`) and `State.initState()` across `ZenProvider.of/maybeOf/findOrNull`, `context.findInScope/findInScopeOrNull`, `context.controller/controllerOrNull`, and `ZenRootScope.of/maybeOf`.
+- **Reactivity:** `.obs()` (`Rx<T>`), `obsComputed(() => ...)` inside `ZenController`, `Rx.batch(() { ... })`, `ZenObserver(() => ...)` (auto-tracking rebuilds), `ZenListener<T>` / `ZenMultiListener` (zero-rebuild side effects; `child` is optional on `ZenListener`), `ZenSelector<T, R>` (memoized leaf slice rebuilds), `ZenUpdater<T>` (manual `controller.update([id])`).
+- **Server state & offline sync:**
+  - Inline: `ZenQueryConsumer<T>(queryKey: ..., fetcher: (_) => ..., data: (d) => ...)`
+  - Controller-owned (auto-disposed): `late final userQuery = query<User>(...)`, `infiniteQuery<T>(...)`, `streamQuery<T>(...)`, `mutation<TData, TVars>(...)`, plus optimistic helpers `putMutation`, `setMutation`, `removeMutation`, `listPutMutation`, `listSetMutation`, `listRemoveMutation`.
+  - Declarative rendering: `controller.userQuery.when(data: ..., loading: ..., error: ..., keepPreviousData: true)`.
+  - Imperative cache-or-fetch (GoRouter `redirect`, deep links, `onInit`): `container.ensureQueryData<T>(...)` (supports `revalidateIfStale: true`) and `container.fetchQuery<T>(...)` (supports `force: true`, rethrows errors).
+  - Persistence: implement `ZenStorage` (`read`, `write`, `delete` storing opaque `Map<String, dynamic>` JSON verbatim) and pass to `ZenRootScope(storage: ...)` or `Zen.init(storage: ...)`.
+
+**Common Pitfalls to Avoid:**
+
+- Do not use V1 `ZenView` `Widget build(BuildContext context)` with a `controller` getter — V3 requires `Widget build(BuildContext context, MyController controller)`.
+- Do not call `Zen.find<T>()` or static `.to` getters to read services registered inside a `ZenRootScope` — `Zen.*` reads `ZenContainer.global`; use `context.findInScope<T>()` / `Service.of(context)` / `scope.find<T>()` / `container.find<T>()`.
+- Do not override `onDispose()` on `ZenController` — override `onClose()` (and `onInit()` / `onReady()`).
+- Do not pass `String` to `ZenConfig.applyEnvironment()` — pass a `ZenEnvironment` enum value.
+- Removed in `v3.0.0`: `ZenConfig.strictMode`, `ZenSubscription`, `RxResult`, `RxLogger`, `RxCircuitBreaker`, and `try*` `Rx` extension methods (use primary methods with standard `try`/`catch`).
+
+## Docs
+
+- [AI Mastery Skill (Full V3.1 Reference)](https://raw.githubusercontent.com/sdegenaar/zenify/main/.agents/skills/zenify/SKILL.md): Complete agent-optimized guide to Zenify v3.1 APIs, patterns, and anti-patterns
+- [README](https://raw.githubusercontent.com/sdegenaar/zenify/main/README.md): Overview, runnable zero-setup Quick Start, core features, and widget quick reference
+- [CHANGELOG](https://raw.githubusercontent.com/sdegenaar/zenify/main/CHANGELOG.md): Full release history including `v3.0.0`, `v3.0.1`, and `v3.1.0`
+- [V2 to V3.0.0 Migration Guide](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/migration_v3_0_0.md): Breaking changes, zero-warning `?.find<T>()` audit command, and incremental `ZenRootScope` adoption
+- [ZenQuery Guide](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/zen_query_guide.md): Caching, SWR, `fetchQuery`/`ensureQueryData`, infinite scroll, streams, optimistic mutations, and `ZenQueryFilter`
+- [Offline-First & ZenStorage Guide](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/offline_guide.md): Production `ZenStorage` adapters (`SharedPreferencesAsync`, `Drift`, `Hive CE`, `FlutterSecureStorage`) and offline mutation queue
+- [Hierarchical Scopes Guide](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/hierarchical_scopes_guide.md): 3-tier DI (`ZenRootScope`, `ZenRoute` modules, `ZenProvider` page scopes) and automatic disposal
+- [Reactive Core Guide](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/reactive_core_guide.md): `.obs()`, `RxComputed`, `Rx.batch()`, workers, `ZenObserver`, `ZenListener`, `ZenMultiListener`, and `ZenSelector`
+- [Testing Guide](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/testing_guide.md): Parallel-safe widget tests with `ZenRootScope`, `ZenContainer`, `ZenOverride.value/.lazy/.scoped`, and `RxTester`
+- [GoRouter Integration Guide](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/gorouter_guide.md): `ZenRoute` with `GoRouter`, `ShellRoute`, and `StatefulShellRoute`
+- [State Management Patterns](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/state_management_patterns.md): Real-world app architecture patterns
+- [QueryClient Pattern](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/query_client_pattern.md): Global default `ZenQueryConfig` with true partial per-query overrides
+- [Migration Guide (GetX / Riverpod / Bloc / V1)](https://raw.githubusercontent.com/sdegenaar/zenify/main/doc/migration_guide.md): Step-by-step migration recipes and CLI tool (`tool/migrate_from_getx.dart`)
+
+## Optional
+
+- [Interactive Example Showcase](https://github.com/sdegenaar/zenify/tree/main/example): Runnable demos covering reactivity, `ZenListener`/`ZenSelector`, container isolation, `ZenQuery`, offline sync, and full case studies
+- [Zenify DevTools Extension on pub.dev](https://pub.dev/packages/zenify_devtools_extension): Real-time Flutter DevTools inspector (`^3.0.0`) with container switcher, override inspector, scope tree, query cache, and mutation queue

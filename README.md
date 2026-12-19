@@ -782,7 +782,7 @@ curl -sSL https://raw.githubusercontent.com/sdegenaar/zenify/main/.agents/skills
   -o .agents/skills/zenify/SKILL.md
 ```
 
-Or copy it manually from [`.agents/skills/zenify/SKILL.md`](https://github.com/sdegenaar/zenify/blob/main/.agents/skills/zenify/SKILL.md).
+Or copy it manually from [`.agents/skills/zenify/SKILL.md`](https://github.com/sdegenaar/zenify/blob/main/.agents/skills/zenify/SKILL.md), or point any LLM/IDE directly at [`llms.txt`](https://raw.githubusercontent.com/sdegenaar/zenify/main/llms.txt).
 
 Once added, any Antigravity/Cursor/Claude Code session in your project will automatically load Zenify mastery — producing idiomatic, correct V3 code from the first prompt.
 

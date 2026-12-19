@@ -85,6 +85,23 @@ ZenListener<String?>(
   child: const CheckoutBody(),
 )
 
+// Compose multiple side-effect listeners flatly without nesting (child is optional on each ZenListener)
+ZenMultiListener(
+  listeners: [
+    ZenListener<String?>(
+      listen: errorMessage,
+      listenWhen: (_, msg) => msg != null,
+      listener: (context, msg) => showToast(context, msg!),
+    ),
+    ZenListener<bool>(
+      listen: didSave,
+      listenWhen: (_, saved) => saved,
+      listener: (context, _) => Navigator.of(context).pop(),
+    ),
+  ],
+  child: const CheckoutBody(),
+)
+
 // Leaf slice rebuilds on immutable state — skips unrelated field changes
 ZenSelector<UserState, String>(
   rx: user,
