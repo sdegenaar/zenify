@@ -102,7 +102,7 @@ This is what TanStack Query brought to the web. Zenify brings it to Flutter — 
 
 ```yaml
 dependencies:
-  zenify: ^3.0.1
+  zenify: ^3.1.0
 ```
 
 ### 2. Add reactive state to a screen
@@ -327,6 +327,7 @@ ZenRootScope(
   overrides: [
     ZenOverride.value<ApiClient>(FakeApiClient()),
     ZenOverride.lazy<PaymentGateway>(() => FakePaymentGateway()),
+    ZenOverride.scoped<AuthRepo>((s) => FakeAuthRepo(api: s.find<ApiClient>())),
   ],
   child: const MyApp(),
 )
@@ -398,6 +399,7 @@ ZenQueryBuilder<User>(
 - ✅ Real-time `ZenStreamQuery` with `Object` keys, cache mirroring & DevTools visibility
 - ✅ Tag & wildcard group invalidation
 - ✅ `container.isFetching`, `container.isMutating` & `container.isMutatingKey(key)` hooks (plus global `Zen.*` facade)
+- ✅ Imperative `ensureQueryData<T>` & `fetchQuery<T>` for router guards, deep links, and preloading
 - ✅ `ZenQueryFilter` — declarative batch ops (`setQueriesData`, `cancelQueries`, `resetQueries`, `removeQueries`, `invalidateQueries`, `refetchQueries`)
 
 [See ZenQuery Guide →](https://github.com/sdegenaar/zenify/blob/main/doc/zen_query_guide.md) · [QueryClient Defaults →](https://github.com/sdegenaar/zenify/blob/main/doc/query_client_pattern.md)
@@ -540,7 +542,7 @@ class TodoController extends ZenController {
 // 1. ZenObserver — auto-tracks every Rx accessed inside the builder
 ZenObserver(() => Text('${controller.activeCount.value} remaining'))
 
-// 2. ZenListener — one-off UI side effects with BuildContext, ZERO child rebuilds
+// 2. ZenListener / ZenMultiListener — one-off UI side effects with BuildContext, ZERO child rebuilds
 ZenListener<String?>(
   listen: controller.errorMessage,
   listenWhen: (prev, curr) => curr != null && curr != prev,
@@ -611,7 +613,7 @@ ZenObserver(() => container.isFetching
 | **ZenRoute** | Need module/scope per route with optional loading/error UI | Route navigation |
 | **ZenView** | Building pages with controllers | Controller injected into `build()` |
 | **ZenObserver** | Fine-grained reactive updates | `.obs()` value changes |
-| **ZenListener** | One-off UI side effects (toasts, dialogs, navigation) with `listenWhen` | **Never rebuilds `child`** |
+| **ZenListener / ZenMultiListener** | One-off UI side effects (toasts, dialogs, navigation) with `listenWhen` | **Never rebuilds `child`** |
 | **ZenSelector** | Watching a derived slice of immutable state (optional custom `equals`) | Selected slice changes only |
 | **ZenUpdater** | Manual control over rebuild timing | `controller.update()` call |
 | **ZenConsumer** | Access a controller, no rebuild | Never (manual) |

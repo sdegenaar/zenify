@@ -1,11 +1,15 @@
-## [Unreleased]
+## [3.1.0]
 
 ### Added
 - **`fetchQuery<T>` & `ensureQueryData<T>` (`ZenQueryCache`, `ZenContainer`, `Zen`):** Imperative, deduplicated cache-or-fetch primitives for `GoRouter.redirect` guards, deep links, and `ZenModule.onInit` preloading. `fetchQuery<T>` returns cached data when fresh (or fetches with `force: true`), syncs active `ZenQuery<T>` instances, and rethrows errors; `ensureQueryData<T>` returns non-expired cached data immediately (with optional `revalidateIfStale: true` for background SWR refresh) or fetches on cache miss. `prefetch<T>` now shares the same cache-write & active-query sync path.
 - **`ZenOverride.scoped<T>((scope) => ...)`:** Scope-aware declarative override mirroring `ZenProvider.scoped<T>`, allowing test fakes and feature flags to resolve sibling dependencies (`scope.find<T>()`) from either `rootScope` or the intercepted child `ZenRoute`/`ZenProvider` scope (with automatic child-scope disposal).
-- **`ZenMultiListener` & Optional `ZenListener.child`:** Composes multiple heterogeneous `ZenListener<T>` widgets flatly without deep nesting or extra entry classes (`ZenMultiListener(listeners: [ZenListener<...>(...), ...], child: ...)`), with zero child rebuilds. `ZenListener.child` is now optional (defaults to `SizedBox.shrink()` when used standalone).
+- **`ZenMultiListener` & Optional `ZenListener.child`:** Composes multiple heterogeneous `ZenListener<T>` widgets flatly without deep nesting or extra entry classes (`ZenMultiListener(listeners: [ZenListener<...>(...), ...], child: ...)`), with zero child rebuilds and a debug assertion preventing accidental inner-child loss. `ZenListener.child` is now optional (defaults to `SizedBox.shrink()` when used standalone).
 - **`ZenQuery.when(keepPreviousData: ...)`:** Forwarded `keepPreviousData` on `ZenQueryWhenExtension.when(...)` for full parity with `ZenQueryBuilder` and `ZenQueryConsumer`.
 - **DevTools v3 Additive Service Extensions & `ZenContainer.overrides`:** Added `ext.zenify.getContainers`, `ext.zenify.getOverrides` (consumed vs. unused overrides + kind), optional `containerId` filtering across read/action endpoints, additive `containerId`/`containerName` fields on scope/query/mutation-queue payloads (100% wire-compatible with `zenify_devtools_extension` `v2.0.0`), and a public `ZenContainer.overrides` getter.
+
+### Fixed
+- **`ZenQuery.setData` Error Recovery:** `setData` now clears `error.value` and transitions `ZenQueryStatus.error` → `ZenQueryStatus.success` so `fetchQuery`, `prefetch`, and manual `setData` cleanly recover an errored query.
+- **`ZenOverride.lazy` Flag Validation:** Added eager `ArgumentError` validation when both `isPermanent: true` and `alwaysNew: true` are passed, matching `ZenOverride.scoped` and `ZenScope.putLazy`.
 
 ---
 

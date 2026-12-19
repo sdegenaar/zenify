@@ -668,25 +668,46 @@ void onInit() {
 4. `postsQuery` automatically triggers `fetch()` because it became enabled and was idle.
 
 
-### Data Prefetching
+### Data Prefetching & Imperative Fetching (`prefetch`, `fetchQuery`, `ensureQueryData`)
 
-Improve perceived performance by pre-loading data before the user needs it (e.g., on button hover or during onboarding).
+Improve perceived performance by pre-loading data before the user needs it (e.g., on button hover or during onboarding):
 
 ```dart
-// In a service or controller
+// Fire-and-forget prefetch (swallows errors, returns Future<T?>)
 void onHoverUser(String userId) {
-  Zen.queryCache.prefetch(
+  Zen.queryCache.prefetch<User>(
     queryKey: ['user', userId],
-    fetcher: (_) => api.getUser(userId),
-    staleTime: Duration(minutes: 5), // Only fetch if stale
+    fetcher: () => api.getUser(userId),
+    staleTime: const Duration(minutes: 5), // Only fetch if stale
   );
 }
 ```
 
+When you need **non-nullable `Future<T>`** with errors rethrown (for example in `GoRouter.redirect` guards, deep links, or `ZenModule.onInit`), use `ensureQueryData<T>` or `fetchQuery<T>` on your `ZenContainer` (or `Zen.*` / `ZenQueryCache`):
+
+```dart
+// Returns non-expired cached data immediately; fetches & caches on miss (rethrows on error).
+// Pass revalidateIfStale: true for instant cache return + background refresh.
+final user = await container.ensureQueryData<User>(
+  queryKey: ['user', userId],
+  fetcher: () => api.getUser(userId),
+  staleTime: const Duration(minutes: 5),
+  revalidateIfStale: true,
+);
+
+// Respects staleTime (or bypasses it with force: true), deduplicates concurrent calls,
+// syncs any active ZenQuery<T> under the same key, and rethrows on error.
+final freshUser = await container.fetchQuery<User>(
+  queryKey: ['user', userId],
+  fetcher: () => api.getUser(userId),
+  force: true,
+);
+```
+
 **How it works:**
-- Checks cache first. If fresh data exists, does nothing.
-- If stale/missing, fetches in background and updates cache.
-- When the user navigates to the page, `ZenQuery` will find the fresh data immediately!
+- Checks cache first and deduplicates concurrent in-flight requests for the same key.
+- Updates both the cache and any active `ZenQuery<T>` mounted under that key (recovering errored queries automatically).
+- When the user navigates to the page, `ZenQuery` finds the fresh data immediately!
 
 ### Optimistic Updates
 

@@ -43,6 +43,8 @@ void main() {
         overrides: [
           ZenOverride.value<ApiClient>(FakeApiClient()),
           ZenOverride.lazy<AuthService>(() => FakeAuthService()),
+          // Resolve sibling dependencies from the container or intercepted child scope:
+          ZenOverride.scoped<OrderRepo>((s) => FakeOrderRepo(api: s.find<ApiClient>())),
         ],
         registerDevTools: false,
         child: const MyApp(),
